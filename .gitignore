@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.openai/
+.sites-runtime/
+.sites-checkout/
+work/
+outputs/
+*-save.json
+elsewhere-day-*.json
