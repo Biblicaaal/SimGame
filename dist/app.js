@@ -1,11 +1,11 @@
-import {createGame,continueDay,assertState,applyNarration,money,clock,day,BIOMES,PRESETS,ACTIONS} from './engine.js';
+import {createGame,migrate,continueDay,assertState,applyNarration,money,clock,day,BIOMES,PRESETS,ACTIONS} from './engine.js';
 import {PROVIDERS,narrate,completion} from './ai.js';
 import {resolveTurn} from './turn.js';
 import {readNarratorPreference,saveNarratorPreference} from './narrator-preference.js';
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const SAVE='elsewhere.save.v1',BACKUP='elsewhere.undo.v1';let state,previous=null,view='story',busy=false,controller=null,spawnPreset=null;
 let config=readNarratorPreference(localStorage);
-try{const raw=localStorage.getItem(SAVE);state=raw?JSON.parse(raw):createGame();assertState(state);const old=localStorage.getItem(BACKUP);if(old){previous=JSON.parse(old);assertState(previous);}}catch{state=createGame();queueMicrotask(()=>notice('The previous save could not be loaded. A new life is ready; your old save has not been overwritten. Export before making a move if you need to recover it.'));}
+try{const raw=localStorage.getItem(SAVE);state=raw?migrate(JSON.parse(raw)):createGame();assertState(state);const old=localStorage.getItem(BACKUP);if(old){previous=migrate(JSON.parse(old));assertState(previous);}}catch{state=createGame();queueMicrotask(()=>notice('The previous save could not be loaded. A new life is ready; your old save has not been overwritten. Export before making a move if you need to recover it.'));}
 function persist(){try{localStorage.setItem(SAVE,JSON.stringify(state));if(previous)localStorage.setItem(BACKUP,JSON.stringify(previous));else localStorage.removeItem(BACKUP);$('saveStatus').textContent='Saved on this device';}catch{$('saveStatus').textContent='Save unavailable · export your life';notice('This browser could not save your game. Use Export save to keep your progress.');}}
 function notice(message,retry=false){$('notice').hidden=false;$('notice').innerHTML=esc(message)+(retry?' <button id="retryNarration">Retry narration</button>':'');if(retry)$('retryNarration').onclick=retryScene;}
 function clearNotice(){$('notice').hidden=true;}
@@ -77,7 +77,7 @@ $('undoButton').onclick=()=>{if(busy||!previous)return;state=previous;previous=n
 $('cancelButton').onclick=()=>controller?.abort();$('businessButton').onclick=openBusiness;
 $('businessForm').onsubmit=e=>{e.preventDefault();$('businessDialog').close();run({type:'business',name:$('businessName').value,kind:$('businessKind').value});};
 $('exportButton').onclick=()=>download(`elsewhere-day-${day(state)}.json`,JSON.stringify(state,null,2),'application/json');
-$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>8e6)throw Error('Save exceeds 8 MB.');const next=JSON.parse(await file.text());assertState(next);previous=state;state=next;clearNotice();persist();render();notice('Life restored from your save.');}catch(err){notice('Could not import this save: '+err.message);}e.target.value='';};
+$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>8e6)throw Error('Save exceeds 8 MB.');const next=migrate(JSON.parse(await file.text()));assertState(next);previous=state;state=next;clearNotice();persist();render();notice('Life restored from your save.');}catch(err){notice('Could not import this save: '+err.message);}e.target.value='';};
 $('newButton').onclick=()=>$('newDialog').showModal();
 function fillSpawn(p){spawnPreset=p;$('spawnName').value=p.name;$('spawnBiome').value=p.biome;}
 $('randomButton').onclick=()=>fillSpawn(PRESETS[Math.floor(Math.random()*PRESETS.length)]);

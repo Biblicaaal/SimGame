@@ -6,4 +6,4 @@
 
 ## Baseline
 
-- AI-first structured storyteller, offline actions, local save, journal and basic finances.
+- AI-first structured storyteller, offline actions, local save, journal and basic finances.- Added versioned world records, account reconciliation, continuous time support, geographic seeds and recoverable save envelopes.
