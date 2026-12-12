@@ -1,0 +1,5 @@
+# Elsewhere development protocol
+
+Read DEVELOPMENT_DIRECTIVE.md, GAME_DESIGN.md, ARCHITECTURE.md, ROADMAP.md, PROGRESS.md, DECISIONS.md, KNOWN_ISSUES.md, CHANGELOG.md and TESTING.md at the start of a session. Inspect Git status and the latest tests. Preserve unrelated edits. Choose the highest priority unfinished integration and implement, verify, document and commit in small steps. Continue while resources allow. Leave the exact next task, limitations and evidence of checks in PROGRESS.md.
+
+The simulation owns every number. Natural language in an AI mode always goes to that narrator first. Never silently switch to offline resolution. Never commit credentials, enable paid inference, or treat a prompt as authority over the save. Keep imported lives compatible and recoverable. Require a functional action behind each control and a test for each mechanical invariant. Treat the directive as the complete acceptance criteria.

@@ -1,0 +1,3 @@
+# Baseline limitations
+
+The initial engine has a daily hard stop, one local save and an undo copy, no schema migration, a cash-only ledger, aggregate loans, a fixed list of starts and a single relationship score. Business stock has little effect. Online replies can create excessive wealth and reuse transactions. The provider key currently passes through the browser. No employment agreements, property, routine scheduler, succession or durable reporting exist in 211f51e.
