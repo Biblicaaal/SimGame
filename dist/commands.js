@@ -77,6 +77,15 @@ function employment(s,r){
   return [j.hours*60,'You complete a shift as '+j.role+'. Take-home pay is '+money(net)+'.'];
 }
 function venture(s,r){
+  if(r.type==='acquire'){
+    const local=here(s),offer=local.listing;
+    check(s.market&&offer,'No available local acquisition.');
+    const b=setupFirm(s,{id:'business-'+s.turn,name:offer.name,kind:offer.kind,invested:offer.cost,stock:offer.stock,revenue:0,costs:0,partnership:false});
+    transact(s,-offer.cost,'Acquired '+offer.name,'Business investment',b.id);
+    b.reputation=25;b.capacity=10;
+    s.businesses.push(b);local.listing=null;local.economy.competition=bound(local.economy.competition-1,1,12);
+    return [180,'You acquire '+b.name+', its equipment and '+b.stock+' units of stock.'];
+  }
   if(r.type==='found'){
     check(s.market,'You need access to trade.');
     const kind=name(r.kind),title=name(r.name);
@@ -91,7 +100,23 @@ function venture(s,r){
   const b=find(s.businesses,r.id);
   check(!b.closed&&b.owner==='player','This venture is no longer yours.');
   const funds=s.accounts[b.account];
+  if(r.type==='credit'){
+    check(!b.liability,'Finish repaying the current business loan first.');
+    const amount=integer(r.amount,1,Math.floor(b.invested*.8)+Math.floor(b.revenue*.1));
+    check(s.credit>=35,'The bank declined your credit application.');
+    post(s,'world:commercial bank',b.account,amount,b.name+' · credit line','Business liability',b.id);
+    b.liability=amount;b.payment=Math.ceil(amount/6);b.creditRate=find(s.places,b.placeId).economy.credit*10;
+    b.creditDue=s.dayCount+30;b.missed=0;
+    return [30,'The bank advances '+money(amount)+' against business assets. Six installments are due at 30-day intervals.'];
+  }
+  if(r.type==='settle'){
+    check(b.liability,'No commercial loan is outstanding.');
+    post(s,b.account,'world:commercial bank',b.liability,b.name+' · payoff','Business liability',b.id);
+    b.liability=0;b.missed=0;
+    return [5,'The company clears its outstanding balance.'];
+  }
   if(['fund','draw'].includes(r.type)){
+    if(r.type==='draw')check(funds-r.amount>=b.liability,'Keep enough cash to cover business debt.');
     const deposit=r.type==='fund';
     post(s,deposit?'cash':b.account,deposit?b.account:'cash',integer(r.amount,1),b.name,'Transfer',b.id);
     return [5,b.name+' now holds '+money(s.accounts[b.account])+'.'];
@@ -143,6 +168,7 @@ function venture(s,r){
     return [60,expand?'Daily capacity increased to '+b.capacity+'.':'The campaign increases demand while it runs.'];
   }
   if(r.type==='sellFirm'||r.type==='closeFirm'){
+    check(b.liability===0,'Settle commercial debt before selling or closing.');
     const sale=r.type==='sellFirm',value=Math.floor(b.invested*(sale?.75:.3)+b.stock*b.unitCost*.5);
     if(value)transact(s,value,b.name+' · asset disposal','Asset disposal',b.id);
     if(funds)post(s,b.account,'cash',funds,b.name+' · distribution','Transfer',b.id);
@@ -191,7 +217,7 @@ function act(s,r){
   const area=here(s),cost=prices(s);
   switch(r.type){
     case 'apply':case 'interview':case 'negotiate':case 'accept':case 'decline':case 'resign':case 'shift':return employment(s,r);
-    case 'found':case 'fund':case 'draw':case 'stock':case 'hire':case 'dismiss':case 'produce':case 'price':
+    case 'acquire':case 'credit':case 'settle':case 'found':case 'fund':case 'draw':case 'stock':case 'hire':case 'dismiss':case 'produce':case 'price':
     case 'distribute':case 'delegate':case 'promote':case 'expand':case 'sellFirm':case 'closeFirm':return venture(s,r);
     case 'visit':case 'bond':case 'adopt':return social(s,r);
     case 'advance':return [integer(r.minutes,1,3660*DAY),'Time passes.'];

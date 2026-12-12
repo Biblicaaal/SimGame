@@ -22,6 +22,7 @@ export const BIOMES={
  wilderness:{label:'Wilderness',weather:'Cold mist · changeable',danger:1.8,market:false,wage:600,food:350,water:100,bed:1100,seed:1900,scene:'Grass bends under a cold wind. A rough trail disappears into low cloud. You can hear running water somewhere below, but the nearest roof is out of sight.',spots:['Trailhead','River bend','Rock shelter','Ranger track'],npc:'Rowan',role:'ranger'}
 };
 
+import cities from './cities.js';
 import countries from './countries.js';
 export {countries};
 export function hash(str) {
@@ -30,24 +31,45 @@ export function hash(str) {
   return x;
 }
 const pick=(items,random)=>items[Math.floor(random()*items.length)];
+const latitudeBand=lat=>Math.abs(lat)>=66?'Polar':Math.abs(lat)>=45?'Cool temperate':Math.abs(lat)>=24?'Temperate':'Tropical';
 export function randomPlace(mode='any',code='',random=Math.random){
-  if(mode==='wilderness'&&!code)return {...pick(PRESETS.filter(p=>!BIOMES[p.biome].market),random)};
+  if(mode==='wilderness'&&!code&&random()<.3)return {...pick(PRESETS.filter(p=>!BIOMES[p.biome].market),random)};
   const c=countries.find(x=>x.code===code)??pick(countries.filter(x=>x.capital&&x.population>5000),random);
-  const biome=mode==='urban'?'city':mode==='rural'?'town':mode==='wilderness'?'wilderness':pick(['city','city','town','wilderness'],random);
-  const region=biome==='city'?c.capital||'Port district':biome==='town'?'Village outside '+(c.capital||c.name):'Backcountry';
-  return {name:region+', '+c.name,code:c.code,biome,landmark:pick(BIOMES[biome].spots,random)};
+  const pool=cities.filter(x=>x[0]===c.code);
+  const center=pool.length?pick(pool,random):null;
+  const town=center?.[1]||c.capital||'District center';
+  const setting=mode==='any'?pick(['urban','urban','rural','wilderness'],random):mode;
+  const wild=['AQ','SJ','GL'].includes(c.code)?'arctic':
+    ['DZ','SA','NE','LY','AE','EG','MR','SD'].includes(c.code)?'desert':
+    ['BR','CG','CD','CO','ID','MY','GA','PG'].includes(c.code)?'jungle':
+    ['PF','MV','FJ','TO','SC','KI','SB'].includes(c.code)?'island':'wilderness';
+  const biome=setting==='urban'?'city':setting==='rural'?'town':wild;
+  const region=biome==='city'?town:biome==='town'?'Village outside '+town:'Backcountry near '+town;
+  return {name:region+', '+c.name,code:c.code,biome,landmark:pick(BIOMES[biome].spots,random),anchor:center};
+}
+export function localFirm(place,period){
+  const i=hash(place.name+'-'+period);
+  const kind=['Printing','Hardware','Textiles','Bicycle repairs','Baking','Delivery'][i%6];
+  const name=['Harbor','Sundial','Cedar','Arc','Bell','Atlas'][Math.floor(i/6)%6]+' '+kind;
+  return {name,kind,cost:BIOMES[place.biome].seed*(3+i%4),stock:10+i%7,period};
 }
 export function placeInfo(loc,seed){
   const tail=loc.name.split(',').at(-1).trim().toLowerCase();
-  const c=countries.find(x=>x.code===loc.code||x.name.toLowerCase()===tail||x.capital.toLowerCase()===tail);
+  const town=loc.name.split(',')[0].trim().toLowerCase();
+  const c=countries.find(x=>x.code===loc.code)??countries.find(x=>x.name.toLowerCase()===tail||x.capital.toLowerCase()===tail);
+  const center=loc.anchor||cities.find(x=>x[0]===c?.code&&x[1].toLowerCase()===town);
   const i=hash(loc.name+seed), b=BIOMES[loc.biome];
   const currency=c?.currency||'USD';
-  return {country:c?.name||'Unmapped territory',code:c?.code||'',region:c?.continent||'Uncharted',
+  const placeScale=loc.anchor?85+hash(c.name)%25+Math.min(20,Math.floor(Math.log10(center[4]))*2):100;
+  const climate=center?latitudeBand(center[2]):BIOMES[loc.biome].label;
+  const weather=loc.anchor&&b.market?({Polar:'Snow flurries',Tropical:'Warm and humid',Temperate:'A mild breeze','Cool temperate':'A chill in the air'})[climate]:b.weather;
+  return {country:c?.name||'Unmapped territory',region:center?.[5]?c.code+'–'+center[5]:c?.continent||'Uncharted',climate,
+    reference:center?{name:center[1],lat:center[2],lon:center[3],population:center[4]}:null,
     district:['North','East','Old','Lower'][i%4]+(b.market?' quarter':' reach'),language:c?.language||'local',
     currency,rate:currency==='USD'?100:80+hash(currency)%1100, tax:3+i%6,
     density:loc.biome==='city'?'Dense':b.market?'Low':'Isolated',transport:b.market?'Bus and foot':'Trail',
-    economy:{prices:100,demand:100,competition:2+i%3,credit:6+i%7,growth:0,technology:100,supply:100},
-    weather:b.weather,market:b.market,sheltered:false,reputation:0,explored:0,visits:1,sites:[loc.landmark],...loc};
+    economy:{prices:placeScale,demand:100,competition:2+i%3,credit:6+i%7,growth:0,technology:100,supply:100},
+    listing:b.market?localFirm(loc,0):null,weather,market:b.market,sheltered:false,reputation:0,explored:0,visits:1,sites:[loc.landmark],...loc,code:c?.code||''};
 }
 export const here=s=>s.places.find(p=>p.id===s.placeId);
 export function rememberPlace(s){

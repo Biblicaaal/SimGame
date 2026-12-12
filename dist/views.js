@@ -52,7 +52,7 @@ const chart=values=>{
 export function status(s){
   const active=s.jobs.filter(j=>j.status==='employed');
   return [['Local time',dateAt(s.elapsed)+' · '+clock(s)],['Location',s.location.name],['Cash',money(s.cash)],['Net worth',money(worth(s))],['Work',active[0]?.role||s.businesses.find(b=>!b.closed)?.name||'Independent']].map(([k,v])=>'<div><span class="label">'+k+'</span><strong title="'+esc(v)+'">'+esc(v)+'</strong></div>').join('')+
-    '<button class="notice-count" data-view="Calendar" title="Calendar and notifications">'+s.alerts.length+' alerts</button><button id="newButton">New life</button>';
+    '<button class="notice-count" data-view="Calendar" title="Calendar and notifications">'+s.alerts.length+' alert'+(s.alerts.length===1?'':'s')+'</button><button id="newButton">New life</button>';
 }
 function landscape(s){
   const key=hash(s.location.name),urban=s.market;
@@ -116,19 +116,22 @@ function firms(s){
     const op=(label,type)=>button(label,type,{id});
     return block(b.name+' · '+b.kind,note(b.closed?'Former venture':b.product+' · '+b.supplier+' · '+(b.delegated?'Delegated':'Owner managed'))+
       stats([['Operating cash',money(s.accounts[b.account])],['Revenue',money(b.revenue)],['Expenses',money(b.costs)],['Profit',money(b.revenue-b.costs)]])+
-      (b.closed?'':data([['Input stock',b.stock+' × '+b.input],['Sales',b.sold+' × '+b.product],['Price',money(b.price)],['Capacity',b.capacity+' / day'],['Reputation',b.reputation]])+
+      (b.closed?'':data([['Input stock',b.stock+' × '+b.input],['Sales',b.sold+' × '+b.product],['Price',money(b.price)],['Capacity',b.capacity+' / day'],['Reputation',b.reputation],['Company debt',money(b.liability)]])+
       form('fund',usd('From wallet · USD',50),'Fund business',{id})+
       form('stock',field('Order inputs','units',6,'number'),'Buy supplies',{id})+
       actions(op('Open for 3 hours','produce'),op(b.delegated?'Pause shifts':'Delegate daily','delegate'),op(b.distribute?'Stop weekly draws':'Enable weekly draws','distribute'))+
       '<h4 style="margin-top:16px">Staff and payroll</h4>'+
       (b.employees.filter(x=>x.active).map(x=>'<div class="data"><span>'+esc(s.people.find(p=>p.id===x.id).name)+' · '+esc(x.role)+'<br>'+money(x.salary)+'/shift · '+money(x.paid)+' paid</span>'+button('Dismiss','dismiss',{id,personId:x.id})+'</div>').join('')||note('No employees. Staff work and receive pay on delegated days.'))+
       form('hire',field('Role','role','Operator')+usd('Pay per shift',Math.ceil(prices(s).wage/100),'salary'),'Hire',{id})+
+      details('Business financing',b.liability?note('Due '+dateAt(b.creditDue*DAY)+' · '+money(Math.min(b.payment,b.liability))+' principal plus '+b.creditRate/100+'% interest.')+op('Pay off debt','settle'):
+        note('Borrow up to '+money(Math.floor(b.invested*.8)+Math.floor(b.revenue*.1))+'. Six monthly installments. Two consecutive missed payments trigger liquidation.')+form('credit',usd('Credit in USD',10),'Borrow for company',{id}))+
       details('Pricing, transfers and expansion',form('price',usd('Unit price',b.price/100),'Set price',{id})+form('draw',usd('Withdraw to wallet',5),'Withdraw',{id})+
       actions(op('Expand · '+money(b.unitCost*30),'expand'),op('Advertise · '+money(b.unitCost*5),'promote'))+
       note('Weekly draws leave an operating reserve. Sale returns 75% of equipment cost plus half of stock cost. Liquidation returns 30% plus half of stock cost.')+
       actions(op('Sell company','sellFirm'),op('Liquidate','closeFirm')))));
   };
-  return s.businesses.map(card).join('')+block('Establish a business',note('Equipment costs '+money(prices(s).seed)+'. You will also need funds for inputs and wages.')+
+  const offer=here(s).listing;
+  return s.businesses.map(card).join('')+(offer&&s.market?block('For sale · '+offer.name,note('Includes equipment, local reputation and '+offer.stock+' units of stock.')+button('Acquire · '+money(offer.cost),'acquire')):'')+block('Establish a business',note('Equipment costs '+money(prices(s).seed)+'. You will also need funds for inputs and wages.')+
     form('found',field('Company name','name')+field('Industry','kind','Bakery')+field('Product or service','product','Bread')+field('Input per unit','input','Flour')+field('Supplier','supplier','Local mill'),'Register company'));
 }
 function finances(s,period){
@@ -197,8 +200,9 @@ export function page(view,s,period){
       block('Skills and achievements',data(p.skills.map(x=>[x.name,x.hours+' h']))+note(p.achievements.join(' · ')||'Work, study and practice build experience.'))+
       block('Standing',data(Object.entries(s.standing))+actions(button('Attend council','council'),...(s.legal.some(x=>x.open)?[button('Settle dispute','dispute')]:[])));
     case 'World':return block(s.location.name,note([area.country,area.region,area.district,s.location.landmark].join(' / '))+
-      data([['Environment',b.label],['Weather',s.weather],['Language',area.language],['Currency',area.currency],['Density',area.density],['Transport',area.transport],['Reputation',s.reputation],['Market demand',area.economy.demand+'%'],['Supply',area.economy.supply+'%'],['Competitors',area.economy.competition],['Visits',area.visits]])+
-      note('Simulated local conditions. Country directory from GeoNames.')+
+      data([['Environment',b.label],['Climate',area.climate],['Weather',s.weather],['Language',area.language],['Currency',area.currency],['Density',area.density],['Transport',area.transport],['Reputation',s.reputation],['Market demand',area.economy.demand+'%'],['Supply',area.economy.supply+'%'],['Competitors',area.economy.competition],['Visits',area.visits]])+
+      (area.reference?note('GeoNames reference · '+area.reference.name+' · '+area.reference.lat+'°, '+area.reference.lon+'° · population '+area.reference.population.toLocaleString()):'')+
+      note('Districts, climate and nearby sites are simulated. Coordinates refer to the reference settlement.')+
       actions(...[...new Set([...area.sites,...b.spots])].filter(x=>x!==s.location.landmark).map(name=>button('Walk to '+name,'walk',{name})),intent('Explore further','explore')))+
       block('Travel',note('A journey takes 8 hours and costs '+money(b.wage*4)+'. Local records persist while you are away.')+
         form('travel',field('Destination, country','name')+select('Environment','biome',Object.entries(BIOMES).map(([k,v])=>[k,v.label])),'Travel')+

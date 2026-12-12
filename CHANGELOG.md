@@ -13,3 +13,5 @@
 - Replaced the day-limited interface with management panels and indexed saves. Added a local-only provider gateway, mock and installed Ollama support, AI management operations and browser verification.
 
 - Bounded promotion growth, extended AI and import validation, added job attendance and decade-long regression tests.
+
+- Integrated local businesses for sale, secured business credit, defaults, commercial liquidation and a city reference directory. Added multigeneration and browser recovery checks.

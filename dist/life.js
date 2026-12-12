@@ -186,6 +186,8 @@ function validateRecords(s){
   }
   for(const b of s.businesses){
     check(str(b.name)&&str(b.kind)&&str(b.product)&&str(b.input)&&Array.isArray(b.employees)&&Array.isArray(b.contracts)&&typeof b.delegated==='boolean'&&typeof b.closed==='boolean'&&b.closed===(b.owner!=='player'),'Invalid business details.');
+    integer(b.liability);
+    if(b.liability){integer(b.creditDue,1);integer(b.creditRate,1,500);integer(b.payment,1);integer(b.missed,0,1)}
     for(const k of ['reputation','marketing','produced','sold','days'])integer(b[k]);
     for(const x of b.employees){integer(x.paid);check(typeof x.active==='boolean','Invalid employment.')}
     if(b.delegated)check(b.employees.some(x=>x.active)&&!b.closed,'Invalid delegation.');

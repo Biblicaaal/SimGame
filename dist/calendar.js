@@ -1,5 +1,5 @@
 import {DAY,check,integer,post,transact,bound,worth,dateAt} from './accounts.js';
-import {prices,here,hash} from './places.js';
+import {prices,here,hash,localFirm} from './places.js';
 import {wellness,practice,connect} from './life.js';
 export const dollars=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
 export function notify(s,text,critical=false){
@@ -114,6 +114,10 @@ function month(s){
     e.growth=(i%11)-5;
     e.prices=bound(e.prices+1+(i%3)-1,70,300);
     e.supply=80+i%41;e.demand=100+e.growth*5;e.technology=bound(e.technology+1,100,160);
+    if(p.market&&(!p.listing||i%3===0)){
+      p.listing=localFirm(p,d);
+      if(p.id===s.placeId)notify(s,p.listing.name+' is for sale at '+dollars(p.listing.cost)+'.');
+    }
     e.competition=bound(e.competition+(i%3)-1,1,12);
     e.credit=bound(e.credit+Math.sign(e.growth),2,18);
   }
@@ -178,11 +182,36 @@ function dayEnd(s,automate){
       produce(s,b,true);
       if(b.distribute&&d%7===0){
         const reserve=b.employees.filter(x=>x.active).reduce((n,x)=>n+x.salary,0)+b.unitCost*b.capacity*2;
-        const draw=s.accounts[b.account]-reserve*3;
+        const draw=s.accounts[b.account]-reserve*3-b.liability;
         if(draw>0)post(s,b.account,'cash',draw,b.name+' · weekly owner draw','Transfer',b.id);
       }
     }
     catch(error){b.delegated=false;s.standing.employees=bound(s.standing.employees-5);notify(s,b.name+' paused. '+error.message,true)}
+  }
+  for(const b of s.businesses.filter(x=>x.owner==='player'&&x.liability>0&&x.creditDue<=d)){
+    const interest=Math.ceil(b.liability*b.creditRate/10000);
+    const principal=Math.min(b.liability,b.payment);
+    b.creditDue+=30;
+    if(s.accounts[b.account]>=principal+interest){
+      post(s,b.account,'world:commercial bank',principal,b.name+' · principal','Business liability',b.id);
+      post(s,b.account,'world:commercial bank',interest,b.name+' · interest','Finance expense',b.id);
+      b.liability-=principal;b.costs+=interest;b.missed=0;
+      if(!b.liability)notify(s,b.name+' has repaid its business loan.');
+    }else{
+      b.missed++;s.credit=bound(s.credit-8);
+      if(b.missed===1)notify(s,b.name+' missed a loan payment. Fund the company before the next due date to avoid liquidation.',true);
+      else{
+        const cash=s.accounts[b.account];
+        if(cash)post(s,b.account,'world:commercial bank',cash,b.name+' · creditor settlement','Business liability',b.id);
+        b.closed=true;b.owner='closed';b.delegated=false;b.liability=0;b.bankrupt=true;
+        for(const emp of b.employees.filter(x=>x.active)){
+          const p=s.people.find(x=>x.id===emp.id);
+          emp.active=false;p.ties=p.ties.filter(t=>t!=='Employee');
+          connect(s,p,'Lost employment when '+b.name+' closed.',-12);
+        }
+        notify(s,b.name+' was liquidated. The bank took the remaining assets and released the company debt.',true);
+      }
+    }
   }
   if(automate&&s.routine.social&&d%7===0){
     for(const p of s.people.filter(p=>p.alive&&p.placeId===s.placeId)){

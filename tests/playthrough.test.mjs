@@ -120,3 +120,36 @@ test('invalid nested data is rejected before replacing a life',()=>{
     const n=structuredClone(s);change(n);assert.throws(()=>unpack(n));
   }
 });
+test('acquisition, commercial borrowing, repayment and resale conserve equity',()=>{
+  let s=step(start(300000),'acquire');
+  const original=worth(s);
+  assert.equal(s.places[0].listing,null);
+  assert.throws(()=>step(s,'acquire'));
+  s=step(s,forFirm('credit',{amount:1500}));
+  assert.equal(worth(s),original);
+  assert.throws(()=>step(s,forFirm('sellFirm')),/debt/);
+  assert.throws(()=>step(s,forFirm('draw',{amount:1})),/debt/);
+  s=step(s,forFirm('fund',{amount:500}),skip(180));
+  assert.equal(s.businesses[0].liability,0);
+  assert.equal(s.ledger.filter(x=>x.counter==='Finance expense').length,6);
+  const sold=step(s,forFirm('sellFirm'));
+  assert.equal(sold.businesses[0].owner,'sold');
+});
+test('bad commercial credit interrupts, then liquidates on second consecutive default',()=>{
+  let s=step(start(200000),firm,forFirm('credit',{amount:1200}),forFirm('stock',{units:10}),skip(180));
+  assert.equal(s.dayCount,30);assert.match(s.interruption,/missed/);
+  assert.ok(!s.businesses[0].closed);
+  s=step(s,skip(30));assert.equal(s.dayCount,60);assert.ok(s.businesses[0].bankrupt);
+  assert.equal(s.accounts[s.businesses[0].account],0);assert.throws(()=>step(s,forFirm('produce')));
+});
+test('a lasting friendship can become a family, an adopted child ages into an heir',()=>{
+  let s=applyAction(start(20000000),{type:'talk'});const id=s.people[0].id;
+  for(let i=0;i<9;i++)s=step(s,{type:'visit',id});
+  s=step(s,...['Friend','Romance','Spouse'].map(tie=>({type:'bond',tie,id})),'rent',{type:'adopt',id,name:'Robin'});
+  assert.ok(s.people[1].ties.includes('Child'));
+  s=step(s,skip(3650),skip(3650));
+  assert.equal(s.dayCount,7300,s.interruption);assert.equal(s.people[1].age,20);
+  s.needs.health=0;
+  s=step(s,{type:'successor',id:s.people[1].id});
+  assert.equal(s.player.name,'Robin');assert.equal(s.generation,2);
+});

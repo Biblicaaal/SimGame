@@ -62,7 +62,7 @@ export function checkBooks(s){
 export function breakdown(s){
   return {cash:s.cash,bank:s.accounts.bank,savings:s.accounts.savings,
     foreign:sum(Object.entries(s.accounts).filter(([k])=>k.startsWith('fx:')),([k,v])=>Math.floor(v*100/s.fx[k.slice(3)])),
-    inventory:sum(s.inventory,x=>x.value*x.qty),businesses:sum(s.businesses,b=>b.closed?0:b.invested+s.accounts['firm:'+b.id]),
+    inventory:sum(s.inventory,x=>x.value*x.qty),businesses:sum(s.businesses,b=>b.closed?0:b.invested+s.accounts['firm:'+b.id]-b.liability),
     property:sum(s.assets,a=>a.owner==='player'?a.value:0),investments:s.shares*s.indexPrice,liabilities:-s.debt};
 }
 export const worth=s=>sum(Object.values(breakdown(s)),x=>x);

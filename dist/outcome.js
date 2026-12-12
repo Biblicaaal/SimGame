@@ -30,9 +30,9 @@ export function applyAIOutcome(original,request,outcome){
  if(outcome.operation){
    check(Object.keys(outcome).every(k=>['title','narrative','dialogue','operation'].includes(k)),'Cannot mix an operation with direct edits.');
    const op=outcome.operation;
-   const allowed='apply interview negotiate accept decline shift resign study found fund draw stock hire dismiss delegate distribute produce price expand promote sellFirm closeFirm visit bond adopt loan repay transfer invest divest buyProperty let sellProperty rent insurance clinic exercise wash council violation dispute travel advance';
+   const allowed='apply interview negotiate accept decline shift resign study found acquire credit settle fund draw stock hire dismiss delegate distribute produce price expand promote sellFirm closeFirm visit bond adopt loan repay transfer invest divest buyProperty let sellProperty rent insurance clinic exercise wash council violation dispute travel advance';
    check(typeof op.type==='string'&&allowed.split(' ').includes(op.type),'Unsupported AI operation.');
-   if(['sellFirm','closeFirm','dismiss','sellProperty','buyProperty','loan','transfer','accept','resign','adopt'].includes(op.type)){
+   if(['acquire','credit','sellFirm','closeFirm','dismiss','sellProperty','buyProperty','loan','transfer','accept','resign','adopt'].includes(op.type)){
      check(!/\b(?:do not|don't|without|not yet|only ask|just ask|just asking)\b/i.test(attempt),'An inquiry cannot commit this action.');
    }
    return manage(original,{...op,requestId:request.requestId,revision:request.revision},{

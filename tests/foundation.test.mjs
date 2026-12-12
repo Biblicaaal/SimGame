@@ -47,3 +47,10 @@ test('country directory supports generated lives across every record',()=>{
   assert.ok(countries.length>=240);
   for(const c of countries)assertState(createGame(randomPlace('urban',c.code,()=>.5)));
 });
+test('a reference city persists through travel and its simulated district remains separate',()=>{
+  const loc=randomPlace('urban','AR',()=>.5);
+  const s=createGame(loc),p=s.places[0];
+  assert.equal(p.country,'Argentina');assert.equal(p.currency,'ARS');assert.ok(p.reference.population>=15000);
+  assert.ok(p.district&&p.reference.name&&Number.isFinite(p.reference.lat));
+  assert.equal(unpack(pack(s)).places[0].reference.name,p.reference.name);
+});

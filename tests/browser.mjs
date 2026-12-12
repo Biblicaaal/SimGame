@@ -5,7 +5,7 @@ import {mkdtemp,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createServer} from '../preview.mjs';
-import {unpack} from '../dist/saves.js';
+import {pack,unpack} from '../dist/saves.js';
 import {money} from '../dist/engine.js';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'playwright');
 const profile=await mkdtemp(path.join(tmpdir(),'elsewhere-test-'));
@@ -83,6 +83,36 @@ try{
       await view('Businesses');await page.screenshot({path:path.join(process.env.QA_DIR,'business-'+width+'.png')});
     }
   }
+  await view('Settings');
+  await page.locator('#importFile').setInputFiles({name:'broken.json',mimeType:'application/json',buffer:Buffer.from('{"version":77}')});
+  await page.locator('#notice').filter({hasText:'Invalid save'}).waitFor();
+  assert.deepEqual(await exportGame(),after);
+  await page.locator('#importFile').setInputFiles({name:'valid.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack(game)))});
+  await page.locator('#heading h1').filter({hasText:'Overview'}).waitFor();
+  assert.deepEqual(await exportGame(),game);
+  const other=await ctx.newPage();
+  await other.goto('http://127.0.0.1:'+port);
+  await other.locator('#heading h1').waitFor();
+  await view('Character');await click('Wash');
+  await other.locator('#navigation [data-view=Character]').click();
+  await other.getByRole('button',{name:'Exercise'}).click();
+  await other.locator('#notice').filter({hasText:'different tab'}).waitFor({timeout:5000});
+  await other.close();
+  const updated=await exportGame();
+  assert.equal(updated.turn,game.turn+1);
+  assert.equal(updated.journal.at(-1).type,'wash');
+  await page.route('**/api/status',route=>route.fulfill({json:{openrouter:true}}));
+  await page.route('**/api/narrate',async route=>{
+    await new Promise(done=>setTimeout(done,800));
+    await route.fulfill({json:{outcome:{title:'Too late',narrative:'This response arrived too late.',minutes:10}}}).catch(()=>{});
+  });
+  await page.reload();await view('Settings');
+  await page.locator('[name=provider]').selectOption('openrouter');await click('Save narrator');
+  await page.locator('#actionInput').fill('Try a request.');
+  await click('Make your move ↵');await click('Cancel request');
+  await page.locator('#notice').filter({hasText:'Cancelled'}).waitFor();
+  assert.deepEqual(await exportGame(),updated);
+  console.log('JSON import, corrupt import, stale tab and cancelled narrator verified.');
   assert.deepEqual(errors,[]);
   console.log('All sections, manual restore, mock turn and responsive width checks passed');
 }catch(e){
