@@ -18,6 +18,8 @@ For free-form hosted play, create a [free OpenRouter key](https://openrouter.ai/
 node --env-file=.env preview.mjs
 ```
 
+Run the server in a terminal with outbound network access. If the game reports blocked network access, the server process needs permission to contact the provider. A truncated response means the model ran out of output space. The game rejects incomplete turns. The [OpenRouter response budget](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) can include reasoning tokens, so the narrator requests a larger allowance and disables optional reasoning.
+
 Select **OpenRouter** in Settings and use `openrouter/free`. Test the connection and save the narrator. Never place credentials in dist/, saved lives, chat messages, source control or the browser. Reconnect by restarting the server after changing the environment. The game does not silently switch an AI player to offline actions.
 
 ### Model choices

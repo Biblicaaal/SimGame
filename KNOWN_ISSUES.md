@@ -1,6 +1,6 @@
 # Known limitations
 
-- No live external AI response or locally installed Ollama model was available for this verification. Provider behavior, model quality, promotional availability and rate limits can change. Small models may return invalid JSON. The game rejects an invalid turn and leaves its input available for retry.
+- OpenRouter free returned a verified test scene. Openference and installed Ollama models have only simulated transport coverage. Provider behavior, model quality, promotional availability and rate limits can change. Small models may return invalid JSON. The game rejects an invalid turn and leaves its input available for retry.
 - The simulator validates structured effects. Prose can still disagree with those effects. Prompt filtering is heuristic and cannot guarantee protection against every misleading narrative. The engine and ledger remain authoritative. The mock and offline modes have limited language coverage.
 - Local storage keeps complete snapshots and replays the ledger. Large multigeneration saves may become slow or exceed browser storage. Checksum validation detects accidental corruption. This is a local single-player game with editable saves.
 - Countries and reference towns are sampled. Geographic distances, routing, climate, language effects, districts and interiors are approximate. A journey currently has a fixed duration. Local currency is usable for exchange. Wages and goods settle in game USD. The time model does not handle real time zones.

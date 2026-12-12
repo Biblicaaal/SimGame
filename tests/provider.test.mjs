@@ -19,6 +19,11 @@ test('F • server keeps key private, validates origin, resolves unusual jobs an
   const server = createServer({ OPENROUTER_API_KEY: credential }, async (url, options) => {
     calls++;
     assert.equal(options.headers.Authorization, 'Bearer ' + credential);
+    const request = JSON.parse(options.body);
+    assert.equal(request.model, 'openrouter/free');
+    assert.equal(request.reasoning.enabled, false);
+    assert.equal(request.max_tokens, 6144);
+    assert.equal(request.response_format.type, 'json_object');
     return Response.json({
       usage: { total_tokens: 345 },
       choices: [{ message: { content: JSON.stringify(result) } }],
@@ -130,4 +135,65 @@ test('a replayed request is rejected before consuming model quota', async () => 
     /already/,
   );
   assert.equal(calls, 0);
+});
+
+test('server distinguishes network, model and provider failures without echoing private details', async (t) => {
+  const sensitive = 'private-test-detail';
+  let respond;
+  const server = createServer({ OPENROUTER_API_KEY: sensitive }, async () => respond());
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const failure = (status) => () => Response.json({ error: { message: sensitive } }, { status });
+  const denied = () => {
+    const cause = Object.assign(new Error(sensitive), { code: 'EACCES' });
+    throw new TypeError('fetch failed', { cause: new AggregateError([cause]) });
+  };
+  for (const [handler, status, code] of [
+    [denied, 502, 'network_denied'],
+    [
+      () => {
+        throw new TypeError(sensitive);
+      },
+      502,
+      'unreachable',
+    ],
+    [
+      () => {
+        throw new DOMException(sensitive, 'TimeoutError');
+      },
+      504,
+      'timeout',
+    ],
+    [failure(401), 401, 'invalid_key'],
+    [failure(403), 403, 'forbidden'],
+    [failure(429), 429, 'rate_limit'],
+    [failure(500), 502, 'provider_error'],
+    [
+      () => Response.json({ choices: [{ message: { content: '{' + sensitive + '}' } }] }),
+      502,
+      'invalid_json',
+    ],
+    [() => Response.json({ choices: [{ message: { content: null } }] }), 502, 'empty_response'],
+    [
+      () => Response.json({ choices: [{ finish_reason: 'length', message: { content: sensitive } }] }),
+      502,
+      'truncated',
+    ],
+  ]) {
+    respond = handler;
+    const r = await fetch(origin + '/api/narrate', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        provider: 'openrouter',
+        model: 'openrouter/free',
+        messages: [{ role: 'user', content: sensitive }],
+      }),
+    });
+    const payload = await r.json();
+    assert.equal(r.status, status);
+    assert.equal(payload.code, code);
+    assert.ok(payload.error && !JSON.stringify(payload).includes(sensitive));
+  }
 });

@@ -21,6 +21,62 @@ export const PROVIDERS = {
     stream: true,
   },
 };
+// Only these locally authored messages may be returned by the server.
+// Provider errors and parser exceptions can contain prompts or credentials.
+export class NarratorError extends Error {
+  constructor(code, message, status = 502) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+export function narratorFailure(error) {
+  if (error instanceof NarratorError) return error;
+  if (error?.name === 'AbortError' || error?.name === 'TimeoutError')
+    return new NarratorError(
+      'timeout',
+      'Narrator request cancelled or timed out. Your turn is unchanged.',
+      504,
+    );
+  if (error instanceof SyntaxError)
+    return new NarratorError(
+      'invalid_json',
+      'The narrator returned malformed JSON. Retry the turn or choose another free model.',
+    );
+  const codes = [error?.code, error?.cause?.code, ...(error?.cause?.errors ?? []).map((e) => e.code)];
+  if (codes.some((code) => ['EACCES', 'EPERM'].includes(code)))
+    return new NarratorError(
+      'network_denied',
+      'Network access is blocked for the game server. Restart it with network access and retry.',
+    );
+  if (
+    error instanceof TypeError ||
+    codes.some((code) => ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN'].includes(code))
+  )
+    return new NarratorError(
+      'unreachable',
+      'The game server could not reach the selected narrator. Check its network connection or local model service.',
+    );
+  return new NarratorError('unexpected', 'The narrator request failed. Your turn is unchanged.');
+}
+function httpFailure(status) {
+  const known = {
+    400: [
+      'bad_request',
+      'The provider rejected the request. Check the model ID or select another free model.',
+    ],
+    401: ['invalid_key', 'API key rejected. Check the provider key in the server environment.'],
+    402: ['credits', 'This provider requires credits. Choose a free route instead.'],
+    403: ['forbidden', 'The provider denied access. Check your account and model permissions.'],
+    404: ['model_missing', 'The requested model is unavailable. Choose another free model.'],
+    429: ['rate_limit', 'Free-tier request limit reached. Wait before retrying.'],
+  };
+  const [code, message] = known[status] || [
+    'provider_error',
+    'The narrator service returned HTTP ' + status + '. Retry later.',
+  ];
+  return new NarratorError(code, message, known[status] ? status : 502);
+}
 export function parseJSON(text) {
   let t = String(text)
     .trim()
@@ -28,12 +84,17 @@ export function parseJSON(text) {
     .replace(/\s*```$/, '');
   let a = t.indexOf('{'),
     z = t.lastIndexOf('}');
-  if (a < 0 || z < a) throw Error('The narrator did not return structured JSON. Your game state is safe.');
+  if (a < 0 || z < a)
+    throw new NarratorError(
+      'invalid_json',
+      'The narrator returned no JSON object. Retry the turn or choose another free model.',
+    );
   return JSON.parse(t.slice(a, z + 1));
 }
 export async function readSSE(response) {
   const reader = response.body?.getReader();
-  if (!reader) throw Error('No response stream.');
+  if (!reader)
+    throw new NarratorError('empty_response', 'The narrator returned an empty stream. Please retry.');
   const decoder = new TextDecoder();
   let buffer = '',
     output = '';
@@ -42,7 +103,8 @@ export async function readSSE(response) {
     let data = l.slice(5).trim();
     if (!data || data === '[DONE]') return;
     let chunk = JSON.parse(data);
-    if (chunk.error) throw Error(chunk.error.message || 'Provider stream error');
+    if (chunk.error)
+      throw new NarratorError('stream_error', 'The provider interrupted the response. Please retry.');
     output += chunk.choices?.[0]?.delta?.content || '';
   };
   while (true) {
@@ -54,7 +116,7 @@ export async function readSSE(response) {
     for (const l of lines) line(l.replace(/\r$/, ''));
     if (output.length > 40000) {
       await reader.cancel();
-      throw Error('Narrator response too long.');
+      throw new NarratorError('too_long', 'The narrator response was too long. Try a shorter action.');
     }
   }
   buffer += decoder.decode();
@@ -86,11 +148,11 @@ export async function completion(config, messages, { signal, fetcher = fetch, on
     config.model &&
     !/^[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?$/.test(config.model)
   )
-    throw Error('Invalid local model name.');
+    throw new NarratorError('invalid_model', 'Invalid local model name.', 400);
   let model = config.provider === 'ollama' && config.model ? config.model : p.model;
   if (config.provider === 'openrouter' && config.model) {
     if (config.model !== 'openrouter/free' && !/^[\w.-]+\/[\w.-]+:free$/.test(config.model))
-      throw Error('Only free model IDs are allowed.');
+      throw new NarratorError('invalid_model', 'Only free model IDs are allowed.', 400);
     model = config.model;
   }
   const controller = new AbortController(),
@@ -100,6 +162,12 @@ export async function completion(config, messages, { signal, fetcher = fetch, on
   if (signal?.aborted) controller.abort();
   try {
     const body = { model, messages, temperature: 0.8, max_tokens: 2200, stream: p.stream };
+    // Some free routes spend part of the completion allowance on reasoning.
+    // Reserve space for the scene even when the model requires reasoning.
+    if (config.provider === 'openrouter') {
+      body.reasoning = { enabled: false };
+      body.max_tokens = 6144;
+    }
     if (!p.stream) body.response_format = { type: 'json_object' };
     const headers = { 'Content-Type': 'application/json' };
     if (config.key) headers.Authorization = 'Bearer ' + config.key;
@@ -115,34 +183,38 @@ export async function completion(config, messages, { signal, fetcher = fetch, on
       if (![502, 503, 504].includes(r.status) || attempt === 2) break;
       await r.body?.cancel();
       await new Promise((done) => setTimeout(done, 300 * (attempt + 1)));
-      if (controller.signal.aborted) throw Error('Request cancelled.');
+      if (controller.signal.aborted)
+        throw new NarratorError('timeout', 'Narrator request cancelled. Your turn is unchanged.', 504);
     }
     if (!r.ok) {
-      let e;
-      try {
-        e = await r.json();
-      } catch {}
-      const why =
-        r.status === 429
-          ? 'Free-tier request limit reached. Wait or switch to offline mode.'
-          : r.status === 401
-            ? 'API key rejected. Check your key in settings.'
-            : r.status === 402
-              ? 'This provider requires credits. Use OpenRouter free for a no-purchase option.'
-              : `Provider error (${r.status}). ${String(e?.error?.message || 'Try again later.').slice(0, 180)}`;
-      throw Error(why);
+      await r.body?.cancel();
+      throw httpFailure(r.status);
     }
     const response = p.stream ? null : await r.json();
-    const raw = p.stream ? await readSSE(r) : response.choices?.[0]?.message?.content;
-    if (String(raw).length > 40000) throw Error('Narrator response too long.');
+    if (response?.error)
+      throw httpFailure(
+        Number.isInteger(response.error.code) && response.error.code >= 400 && response.error.code <= 599
+          ? response.error.code
+          : 502,
+      );
+    const choice = response?.choices?.[0];
+    if (choice?.finish_reason === 'length')
+      throw new NarratorError(
+        'truncated',
+        'The model reached its output limit. Try a shorter action or a different free model.',
+      );
+    const raw = p.stream ? await readSSE(r) : choice?.message?.content;
+    if (typeof raw !== 'string' || !raw.trim())
+      throw new NarratorError(
+        'empty_response',
+        'The model returned an empty response. Retry or select another free model.',
+      );
+    if (String(raw).length > 40000)
+      throw new NarratorError('too_long', 'The narrator response was too long. Try a shorter action.');
     onUsage(response?.usage?.total_tokens || 0);
     return parseJSON(raw);
   } catch (e) {
-    if (e.name === 'AbortError')
-      throw Error('Narrator request cancelled or timed out. Your saved state is safe.');
-    if (e instanceof TypeError)
-      throw Error('Cannot reach the narrator. Check your connection or provider browser access.');
-    throw e;
+    throw narratorFailure(e);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);

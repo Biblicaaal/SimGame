@@ -19,7 +19,7 @@ The optional PLAYWRIGHT_PATH variable supplies a Playwright package directory an
 - engine.test.mjs and ai-turn.test.mjs retain 24 baseline cases for scene validation, debt and money, survival and AI routing. The legacy direct engine API can still stop at a checkpoint. The user interface uses continuous mode.
 - foundation.test.mjs covers geographic generation, account replay, foreign exchange, duplicate actions, migration, save recovery and turns crossing dawn.
 - playthrough.test.mjs covers A through F, including survival, career decisions, payroll, production, a six-month business, asset sales, a ten-year job, a twenty-year family history and estate succession. It checks operating cash and liabilities across credit, disposal and bankruptcy.
-- provider.test.mjs exercises mock and server gateway behavior, secret containment, origin checks, mixed-operation rejection, invented gains and replay before network use.
+- provider.test.mjs exercises mock and server gateway behavior, secret containment, origin checks, network permission errors, timeouts, invalid and truncated JSON, rate limits, mixed-operation rejection, invented gains and replay before network use.
 - browser.mjs checks the visible wallet against an actual exported save. It completes the application and hiring forms, schedules 30 days of payroll, restarts both browser and server, compares the entire restored life and checks all 13 views at 1366 and 390 pixels. It also tests manual restoration, a mock turn, import and corrupt import, a concurrent tab and cancelling a delayed response.
 
 ## Manual release checks

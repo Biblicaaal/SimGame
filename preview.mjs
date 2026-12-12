@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { completion, PROVIDERS } from './dist/ai.js';
+import { completion, PROVIDERS, narratorFailure } from './dist/ai.js';
 const root = new URL('./dist/', import.meta.url);
 const mime = { css: 'text/css', js: 'text/javascript', html: 'text/html' };
 function json(res, code, data) {
@@ -90,13 +90,8 @@ export function createServer(env = process.env, fetcher = fetch) {
         });
         return json(res, 200, { outcome, tokens });
       } catch (e) {
-        const msg =
-          /^(Only free|Invalid local|Free-tier|API key rejected|This provider requires|Narrator request)/.test(
-            e.message,
-          )
-            ? e.message
-            : 'Narrator unavailable or returned invalid JSON. Check the server configuration and retry.';
-        return json(res, msg.startsWith('Free-tier') ? 429 : 502, { error: msg });
+        const failure = narratorFailure(e);
+        return json(res, failure.status, { code: failure.code, error: failure.message });
       } finally {
         active = false;
       }

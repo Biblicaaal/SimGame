@@ -11,6 +11,8 @@
 - Moved provider keys to the loopback server. Added local-model and deterministic mock options, structured operations, replay checks, usage counters and a ban on mixed operations.
 - Balanced long-run raises and missed shifts after simulation testing. Added 28 automated cases to the original 24 and a separate Chrome integration run.
 
+- Fixed misleading narrator diagnostics, tested network denial and malformed responses separately and raised the OpenRouter scene output allowance. Verified a live free-model turn in a disposable game.
+
 ## Baseline · 211f51e
 
 - One-day browser simulation, AI-first scene resolution, manual offline actions, one local save and simple cash accounting.
