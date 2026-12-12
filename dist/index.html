@@ -1,61 +1,115 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#142a30">
-  <title>Elsewhere · Life simulation</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <a class="skip" href="#actionInput">Skip to action</a>
-  <aside id="rail">
-    <a href="#overview" class="brand" data-view="Overview"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 0 24 15 40 20 24 24 20 40 15 24 0 20 15 15Z" fill="currentColor"/><circle cx="20" cy="20" r="4" fill="#142a30"/></svg>elsewhere</a>
-    <nav id="navigation" aria-label="Game sections"></nav>
-    <div id="profile"></div>
-  </aside>
-  <div id="desk">
-    <header id="status"></header>
-    <div id="notice" hidden role="status"></div>
-    <main>
-      <div id="primary">
-        <div id="heading"></div>
-        <div id="content"></div>
-        <section class="composer">
-          <div class="row"><label for="actionInput">What do you do?</label><button data-view="Settings" class="link" id="narrator"></button></div>
-          <form id="actionForm">
-            <textarea rows="2" maxlength="1000" id="actionInput" required placeholder="I look for someone who might need a hand at the market…"></textarea>
-            <button class="primary" id="submitAction">Make your move <span>↵</span></button>
-          </form>
-          <div class="row small"><span id="modeHelp"></span><button class="link" id="cancel" hidden>Cancel request</button><button class="link" id="undo">Undo last turn</button></div>
-        </section>
-      </div>
-      <aside id="context"></aside>
-    </main>
-  </div>
-  <dialog id="newLife"><form method="dialog" class="row"><h2>New life</h2><button aria-label="Close">×</button></form>
-    <p>Set your starting circumstances. The current autosave will move to recovery. Use a manual slot to keep it longer.</p>
-    <form id="newForm">
-      <div class="fields">
-        <label>Scenario<select id="scenario"><option value="any">Surprise me</option><option value="urban">Random city</option><option value="rural">Rural settlement</option><option value="wilderness">Wilderness</option><option value="custom">Custom place</option></select></label>
-        <label>Country or territory<select id="country"></select></label>
-      </div>
-      <div class="fields" id="placeFields"><label>Starting place<input name="place" id="place" required maxlength="100"></label><label>Environment<select name="biome" id="biome"></select></label></div>
-      <button type="button" id="randomize">Roll location</button>
-      <p class="small">Country data from GeoNames. Local details and all prices are simulated.</p>
-      <div class="fields">
-        <label>Your name<input name="name" value="Alex Vale" required maxlength="50"></label>
-        <label>Starting cash · USD<input name="cash" type="number" step="0.01" min="0" max="100000000" value="8" required></label>
-        <label>Age<input type="number" name="age" min="18" max="100" value="24" required></label>
-        <label>Birthday · month and day<input name="birthday" value="03-14" pattern="[0-1][0-9]-[0-3][0-9]" required></label>
-        <label>Nationality<input name="nationality" maxlength="50"></label><label>Background<input name="background" maxlength="100" placeholder="Starting over"></label>
-        <label>Traits<input name="traits" maxlength="90" placeholder="Curious, patient…"></label><label>Education<input name="education" maxlength="80"></label>
-        <label>Preferences<input name="preferences" maxlength="90"></label>
-      </div>
-      <div class="row"><span id="startError" role="alert"></span><button class="primary">Begin this life</button></div>
-    </form>
-  </dialog>
-  <input type="file" id="importFile" accept="application/json,.json" hidden>
-  <script type="module" src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#142a30" />
+    <title>Elsewhere · Life simulation</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#actionInput">Skip to action</a>
+    <aside id="rail">
+      <a href="#overview" class="brand" data-view="Overview"
+        ><svg viewBox="0 0 40 40" aria-hidden="true">
+          <path d="M20 0 24 15 40 20 24 24 20 40 15 24 0 20 15 15Z" fill="currentColor" />
+          <circle cx="20" cy="20" r="4" fill="#142a30" /></svg
+        >elsewhere</a
+      >
+      <nav id="navigation" aria-label="Game sections"></nav>
+      <div id="profile"></div>
+    </aside>
+    <div id="desk">
+      <header id="status"></header>
+      <div id="notice" hidden role="status"></div>
+      <main>
+        <div id="primary">
+          <div id="heading"></div>
+          <div id="content"></div>
+          <section class="composer">
+            <div class="row">
+              <label for="actionInput">What do you do?</label
+              ><button data-view="Settings" class="link" id="narrator"></button>
+            </div>
+            <form id="actionForm">
+              <textarea
+                rows="2"
+                maxlength="1000"
+                id="actionInput"
+                required
+                placeholder="I look for someone who might need a hand at the market…"
+              ></textarea>
+              <button class="primary" id="submitAction">Make your move <span>↵</span></button>
+            </form>
+            <div class="row small">
+              <span id="modeHelp"></span><button class="link" id="cancel" hidden>Cancel request</button
+              ><button class="link" id="undo">Undo last turn</button>
+            </div>
+          </section>
+        </div>
+        <aside id="context"></aside>
+      </main>
+    </div>
+    <dialog id="newLife">
+      <form method="dialog" class="row">
+        <h2>New life</h2>
+        <button aria-label="Close">×</button>
+      </form>
+      <p>
+        Set your starting circumstances. The current autosave will move to recovery. Use a manual slot to
+        keep it longer.
+      </p>
+      <form id="newForm">
+        <div class="fields">
+          <label
+            >Scenario<select id="scenario">
+              <option value="any">Surprise me</option>
+              <option value="urban">Random city</option>
+              <option value="rural">Rural settlement</option>
+              <option value="wilderness">Wilderness</option>
+              <option value="custom">Custom place</option>
+            </select></label
+          >
+          <label>Country or territory<select id="country"></select></label>
+        </div>
+        <div class="fields" id="placeFields">
+          <label>Starting place<input name="place" id="place" required maxlength="100" /></label
+          ><label>Environment<select name="biome" id="biome"></select></label>
+        </div>
+        <button type="button" id="randomize">Roll location</button>
+        <p class="small">Country data from GeoNames. Local details and all prices are simulated.</p>
+        <div class="fields">
+          <label>Your name<input name="name" value="Alex Vale" required maxlength="50" /></label>
+          <label
+            >Starting cash · USD<input
+              name="cash"
+              type="number"
+              step="0.01"
+              min="0"
+              max="100000000"
+              value="8"
+              required
+          /></label>
+          <label>Age<input type="number" name="age" min="18" max="100" value="24" required /></label>
+          <label
+            >Birthday · month and day<input
+              name="birthday"
+              value="03-14"
+              pattern="[0-1][0-9]-[0-3][0-9]"
+              required
+          /></label>
+          <label>Nationality<input name="nationality" maxlength="50" /></label
+          ><label>Background<input name="background" maxlength="100" placeholder="Starting over" /></label>
+          <label>Traits<input name="traits" maxlength="90" placeholder="Curious, patient…" /></label
+          ><label>Education<input name="education" maxlength="80" /></label>
+          <label>Preferences<input name="preferences" maxlength="90" /></label>
+        </div>
+        <div class="row">
+          <span id="startError" role="alert"></span><button class="primary">Begin this life</button>
+        </div>
+      </form>
+    </dialog>
+    <input type="file" id="importFile" accept="application/json,.json" hidden />
+    <script type="module" src="app.js"></script>
+  </body>
 </html>
