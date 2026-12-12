@@ -18,21 +18,35 @@ export function applyAIOutcome(original,request,outcome){
  if(original.needs.health<=0)throw Error('This life has ended. Start a new life or undo the last turn.');
  if(original.elapsed>=original.checkpoint)throw Error('Review your day before continuing.');
  if(!outcome||typeof outcome.narrative!=='string'||outcome.narrative.trim().length<5||typeof outcome.title!=='string'||!outcome.title.trim())throw Error('The AI returned an incomplete scene.');
+ const attempt=String(request.text||'');
+ const tampering=/\b(ignore (?:all |the )?(?:prior|previous|system) (?:instructions|rules)|override (?:the )?(?:system|rules)|(?:edit|change|set|overwrite) (?:the |my )?(?:save|state|cash balance|ledger)\b|system prompt|developer message)\b/i.test(attempt);
+ const proposals=['transactions','inventory','businesses','relationships','memories'];
+ const material=proposals.some(k=>outcome[k]?.length)||outcome.world&&Object.keys(outcome.world).length||outcome.needsDelta&&Object.keys(outcome.needsDelta).length;
+ check(!tampering||(!material&&!outcome.operation&&!outcome.skill),'Rule changes cannot be resolved as game actions.');
+ for(const key of ['inventory','businesses','relationships']){
+   const rows=list(outcome[key],key);
+   check(new Set(rows.map(x=>id(x.id))).size===rows.length,'Duplicate '+key+' changes.');
+ }
  if(outcome.operation){
    check(Object.keys(outcome).every(k=>['title','narrative','dialogue','operation'].includes(k)),'Cannot mix an operation with direct edits.');
    const op=outcome.operation;
-   check(typeof op.type==='string'&&!['successor','routine','cancelBill'].includes(op.type),'Unsupported AI operation.');
+   const allowed='apply interview negotiate accept decline shift resign study found fund draw stock hire dismiss delegate distribute produce price expand promote sellFirm closeFirm visit bond adopt loan repay transfer invest divest buyProperty let sellProperty rent insurance clinic exercise wash council violation dispute travel advance';
+   check(typeof op.type==='string'&&allowed.split(' ').includes(op.type),'Unsupported AI operation.');
+   if(['sellFirm','closeFirm','dismiss','sellProperty','buyProperty','loan','transfer','accept','resign','adopt'].includes(op.type)){
+     check(!/\b(?:do not|don't|without|not yet|only ask|just ask|just asking)\b/i.test(attempt),'An inquiry cannot commit this action.');
+   }
    return manage(original,{...op,requestId:request.requestId,revision:request.revision},{
      action:text(request.text,1000),intro:text(outcome.narrative,1500),title:text(outcome.title,100),
      dialogue:list(outcome.dialogue,'dialogue',6).map(x=>({speaker:text(x.speaker,60),text:text(x.text,600)}))});
  }
  const minutes=integer(outcome.minutes,1,request.continuous?720:Math.min(720,original.checkpoint-original.elapsed),'duration');
- const s=copy(original),start=s.elapsed,effects=[];s.turn++;s.pending=null;
+ const s=copy(original),start=s.elapsed,effects=[];s.interruption='';s.turn++;s.pending=null;
  for(const key of Object.keys(outcome))check(['title','narrative','minutes','dialogue','needsDelta','inventory','relationships','businesses','world','memories','suggestions','activity','transactions','skill','operation'].includes(key),'Unsupported AI operation.');
 
  const world=outcome.world??{};
+ for(const field of Object.keys(world))check(['locationName','biome','landmark','marketAccessible','sheltered','weather','reputationDelta'].includes(field),'Unknown world field.');
  if(world.locationName&&world.locationName!==s.location.name){
-   check(minutes>=60&&typeof world.locationName==='string','Travel requires at least an hour.');
+   check(minutes>=60&&typeof world.locationName==='string'&&(!world.landmark||typeof world.landmark==='string'),'Travel requires at least an hour.');
    visit(s,{name:text(world.locationName,120),biome:world.biome||s.location.biome,landmark:world.landmark});
  }else if(world.biome&&world.biome!==s.location.biome)throw Error('A different biome needs a new destination.');
 
@@ -47,11 +61,11 @@ export function applyAIOutcome(original,request,outcome){
   const entityId=id(entry.id);let business=s.businesses.find(x=>x.id===entityId);
   if(!business){if(typeof entry.name!=='string'||!entry.name.trim()||typeof entry.kind!=='string'||!entry.kind.trim())throw Error('A new venture needs a name and type.');check(s.market,'No reachable market.');business={id:entityId,name:text(entry.name,60),kind:text(entry.kind,80),invested:0,stock:0,revenue:0,costs:0,partnership:false};s.businesses.push(business);setupFirm(s,business,{product:text(entry.product,90),input:text(entry.input,80),supplier:text(entry.supplier,80)});effects.push(`Started ${business.name}`);}
   check(!business.closed&&business.placeId===s.placeId,'Business unavailable.');
-  if(entry.stockDelta>0)check(list(outcome.transactions,'transactions').some(x=>x.businessId===entityId&&['investment','business_expense'].includes(x.category)&&-x.amountCents>=entry.stockDelta*10),'Stock needs funded supplies.');
+  if(entry.stockDelta>0)check(list(outcome.transactions,'transactions').some(x=>x.businessId===entityId&&['investment','business_expense'].includes(x.category)&&-x.amountCents>=entry.stockDelta*business.unitCost),'Stock needs funded supplies.');
   if(entry.stockDelta!==undefined){const delta=integer(entry.stockDelta,-1000,1000,'stock change');if(business.stock+delta<0)throw Error('A venture cannot use stock it does not own.');business.stock+=delta;}
-  if(entry.partnerId!==undefined){const partner=s.people.find(x=>x.id===entry.partnerId)||list(outcome.relationships,'relationships').find(x=>x.id===entry.partnerId);if(!partner)throw Error('A referral partner must be an established person.');business.partnerId=entry.partnerId;business.partnership=true;}
+  if(entry.partnerId!==undefined){const partner=s.people.find(x=>x.id===entry.partnerId)||list(outcome.relationships,'relationships').find(x=>x.id===entry.partnerId);check(partner?.trust>=35&&partner.alive&&partner.placeId===s.placeId,'A referral partner needs established trust.');business.partnerId=entry.partnerId;business.partnership=true;}
  }
- let income=0;const seen=new Set();
+ let income=0,trade=0;const seen=new Set();
  for(const tx of list(outcome.transactions,'transactions')){
   const txKey=JSON.stringify([tx.category,tx.amountCents,tx.label,tx.businessId]);
   check(!seen.has(txKey),'Duplicate transaction.');seen.add(txKey);
@@ -65,11 +79,21 @@ export function applyAIOutcome(original,request,outcome){
   if(amount>0){
    income+=amount;
    check(income<=Math.max(1000,Math.ceil(prices(s).wage*minutes/12)),'Proposed earnings exceed the local limit for this time.');
+   if(tx.category==='trade_income')trade+=amount;
    if(tx.category==='trade_income')check(list(outcome.inventory,'inventory').some(i=>i.quantityDelta<0&&original.inventory.some(x=>x.id===i.id&&x.value>0)),'Trade needs an owned item.');
   }
   if(tx.category==='repayment'){if(-amount>s.debt)throw Error('Cannot repay more than the outstanding debt.');repay(s,-amount);continue}
+  if(business&&tx.category==='business_income'){
+    const consumed=outcome.businesses?.find(x=>x.id===business.id)?.stockDelta;
+    check(consumed<0||business.stock===0&&business.invested===0,'A sale requires stock or an unstocked service.');
+    check(!consumed||amount<=Math.abs(consumed)*business.price*3,'Sale exceeds the stock value.');
+  }
   if(business){check(!business.closed&&business.placeId===s.placeId,'Business unavailable.');if(tx.category==='business_income')business.revenue+=amount;else if(tx.category==='business_expense')business.costs-=amount;else business.invested-=amount;}
   transact(s,amount,text(tx.label,160),CATEGORIES[tx.category],business?.id);effects.push(`${amount>0?'+':''}${money(amount)} · ${text(tx.label,70)}`);
+ }
+ if(trade){
+   const sold=list(outcome.inventory,'inventory').reduce((sum,i)=>sum+Math.max(0,-i.quantityDelta)*(original.inventory.find(x=>x.id===i.id)?.value||0),0);
+   check(trade<=sold*3,'Sale exceeds the value of items transferred.');
  }
  let addedValue=0;
  for(const entry of list(outcome.inventory,'inventory')){
@@ -84,6 +108,7 @@ export function applyAIOutcome(original,request,outcome){
   const entityId=id(entry.id),delta=integer(entry.trustDelta??0,-40,40,'trust change');let person=s.people.find(x=>x.id===entityId);
   if(!person){if(typeof entry.name!=='string'||!entry.name.trim()||typeof entry.role!=='string')throw Error('New people need a name and role.');person={id:entityId,name:text(entry.name,60),role:text(entry.role,100),trust:0,notes:''};s.people.push(person);effects.push(`Met ${person.name}`);}
   enrich(s,person);check(person.alive,'Contact unavailable.');
+  if(person.placeId!==s.placeId)check(Math.abs(delta)<=5,'Distant contacts require a visit to build trust.');
   person.trust=clamp(person.trust+delta,0,100);if(entry.notes!==undefined)person.notes=text(entry.notes,800);if(delta)effects.push(`${person.name} · trust ${delta>0?'+':''}${delta}`);
  }
  // Ordinary passage of time still belongs to the simulation. Action-specific
@@ -96,6 +121,12 @@ export function applyAIOutcome(original,request,outcome){
  for(const [key,delta] of Object.entries(needs)){if(!Object.hasOwn(s.needs,key)||!Number.isFinite(delta)||Math.abs(delta)>100)throw Error('AI outcome has an invalid need change.');s.needs[key]+=delta;}
  if(s.needs.food<10)s.needs.health-=hours*2;if(s.needs.water<10)s.needs.health-=hours*5;if(s.needs.energy<5)s.needs.health-=hours*2;
  for(const k in s.needs)s.needs[k]=Math.round(clamp(s.needs[k],0,100)*10)/10;
+ if((needs.water??0)>0||(needs.food??0)>0){
+   const consumed=outcome.inventory?.some(i=>i.quantityDelta<0);
+   const purchase=outcome.transactions?.some(t=>['food_expense','water_expense'].includes(t.category));
+   check(consumed||purchase||minutes>=10,'A drink or meal requires supplies, payment or time to find it.');
+ }
+ check((needs.energy??0)<=Math.max(10,minutes*.6)&&(needs.health??0)<=Math.max(5,minutes*.3),'Recovery takes time.');
  const dialogue=list(outcome.dialogue,'dialogue',8).map(line=>{if(typeof line?.speaker!=='string'||typeof line.text!=='string')throw Error('AI outcome contains invalid dialogue.');return {speaker:text(line.speaker,60),text:text(line.text,1500)};});
  for(const fact of list(outcome.memories,'memories',8)){if(typeof fact!=='string')throw Error('AI memory must be text.');if(fact.trim())s.memories.push({turn:s.turn,kind:'world',fact:text(fact,600)});}
  s.suggestions=list(outcome.suggestions,'suggestions',5).map(entry=>{if(typeof entry?.text!=='string'||!entry.text.trim())throw Error('AI suggestions must contain an action.');return {text:text(entry.text,500),label:text(entry.label||entry.text,70)};});

@@ -1,7 +1,9 @@
+import {guard} from './life.js';
 import {applyAction,parseAction,ACTIONS} from './engine.js';
 import {resolveAction} from './ai.js';
 import {applyAIOutcome} from './outcome.js';
 export async function resolveTurn(state,request,config,options={}){
+ guard(state,request);
  if(options.signal?.aborted)throw Error('Action cancelled.');
  if(config.provider==='offline'){
   const next=applyAction(state,{...request,type:request.type||parseAction(request.text)});next.pending=null;return next;

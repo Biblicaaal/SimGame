@@ -149,6 +149,54 @@ export function validateLife(s){
   check(s.dayCount===s.checkpoint/DAY-1,'Invalid calendar.');
   check(s.loans.reduce((n,l)=>n+integer(l.balance),0)===s.debt,'Debt does not reconcile.');
   for(const l of s.loans){integer(l.period,1);integer(l.rate,0,500);integer(l.due);check(l.lender==='world:credit'||s.people.some(p=>'person:'+p.id===l.lender),'Invalid lender.')}
+  validateRecords(s);
   checkBooks(s);
   integer(worth(s),-Number.MAX_SAFE_INTEGER);
+}
+function validateRecords(s){
+  const str=x=>typeof x==='string';
+  const strings=x=>Array.isArray(x)&&x.every(str);
+  const time=t=>integer(t,0,s.elapsed);
+  check(s.journal.length>0&&s.journal.at(-1).turn===s.turn,'Incomplete journal.');
+  for(const e of s.journal){time(e.time);integer(e.turn,0,s.turn);if(e.end!==undefined)integer(e.end,e.time,s.elapsed)}
+  check(Array.isArray(s.player.history)&&strings(s.player.achievements)&&strings(s.player.qualifications),'Invalid character history.');
+  check(Object.keys(s.needs).every(k=>Object.hasOwn(extraNeeds,k)||['health','food','water','energy'].includes(k)),'Unknown need.');
+  check(s.ledger.length&&s.ledger[0].id==='opening'&&s.ledger[0].from==='world:Opening equity'&&s.ledger[0].to==='cash','Invalid opening funds.');
+  integer(s.generation,1);integer(s.player.age,18,150);
+  const birthday=new Date('2024-'+s.player.birthday+'T00:00Z');
+  check(Number.isFinite(+birthday)&&birthday.toISOString().slice(5,10)===s.player.birthday,'Invalid birthday.');
+  check(['care','work','social'].every(k=>typeof s.routine[k]==='boolean')&&Object.keys(s.routine).length===3,'Invalid routine.');
+  for(const k of ['tokens','requests'])integer(s.usage[k]);
+  for(const skill of s.player.skills)check(str(skill.name)&&Number.isFinite(skill.hours)&&skill.hours>=0,'Invalid skill.');
+  for(const item of s.inventory)check(str(item.name)&&Number.isSafeInteger(item.value*item.qty),'Invalid item.');
+  for(const x of s.history){time(x.at);integer(x.worth,-Number.MAX_SAFE_INTEGER)}
+  for(const x of s.alerts){time(x.at);check(str(x.text),'Invalid notification.')}
+  for(const key of ['industry','employees','civic'])integer(s.standing[key],0,100);
+  for(const [code,rate] of Object.entries(s.fx)){
+    check(/^[A-Z]{3}$/.test(code),'Unknown currency code.');
+    integer(rate,1,1000000);
+  }
+  for(const p of s.places){
+    check(['city','town','arctic','desert','island','jungle','wilderness'].includes(p.biome)&&strings(p.sites)&&str(p.currency),'Invalid place.');
+    integer(p.tax,0,100);integer(p.visits,1);integer(p.economy.competition,0,100);integer(p.economy.growth,-100,100);
+  }
+  for(const p of s.people){
+    integer(p.age,0,150);check(typeof p.alive==='boolean'&&strings(p.ties)&&str(p.role)&&Array.isArray(p.skills),'Invalid contact details.');
+    for(const m of p.memories){time(m.at);check(str(m.note),'Invalid contact memory.')}
+  }
+  for(const b of s.businesses){
+    check(str(b.name)&&str(b.kind)&&str(b.product)&&str(b.input)&&Array.isArray(b.employees)&&Array.isArray(b.contracts)&&typeof b.delegated==='boolean'&&typeof b.closed==='boolean'&&b.closed===(b.owner!=='player'),'Invalid business details.');
+    for(const k of ['reputation','marketing','produced','sold','days'])integer(b[k]);
+    for(const x of b.employees){integer(x.paid);check(typeof x.active==='boolean','Invalid employment.')}
+    if(b.delegated)check(b.employees.some(x=>x.active)&&!b.closed,'Invalid delegation.');
+  }
+  for(const a of s.assets){
+    check(str(a.name)&&typeof a.rented==='boolean','Invalid property.');
+    integer(a.maintenance,1);integer(a.rent,1);integer(a.cost,1);time(a.acquired);
+  }
+  for(const j of s.jobs){
+    check(str(j.role)&&['applied','offer','rejected','declined','employed','dismissed','resigned','ended'].includes(j.status),'Invalid job.');
+    integer(j.hours,1,12);integer(j.startWage,1);integer(j.shifts);integer(j.performance,0,100);integer(j.missed);
+  }
+  for(const b of s.bills)check(s.places.some(x=>x.id===b.placeId)&&str(b.name)&&typeof b.active==='boolean','Invalid bill.');
 }

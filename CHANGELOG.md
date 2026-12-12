@@ -11,3 +11,5 @@
 - Added jobs, firms, stock, payroll, weekly distributions, property, family, credit and interruptible time skips.
 
 - Replaced the day-limited interface with management panels and indexed saves. Added a local-only provider gateway, mock and installed Ollama support, AI management operations and browser verification.
+
+- Bounded promotion growth, extended AI and import validation, added job attendance and decade-long regression tests.

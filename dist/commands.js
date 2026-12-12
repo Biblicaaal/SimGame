@@ -40,7 +40,7 @@ function employment(s,r){
     const employer=local.district+' Cooperative';
     s.jobs.push({id:'job-'+s.turn,contact:manager.id,placeId:s.placeId,role,employer,
       duties:'Complete '+role+' assignments and report to '+manager.name,requirement:credential?role:'None',
-      schedule:'5 shifts per week · flexible start',hours:6,wage:basePay(s)*(credential?2:1),status:'applied',
+      schedule:'5 shifts per week · flexible start',hours:6,startWage:basePay(s)*(credential?2:1),wage:basePay(s)*(credential?2:1),status:'applied',
       performance:50,missed:0,shifts:0,lastShift:-1,negotiated:false});
     return [30,manager.name+' accepts your application for '+role+' at '+employer+'. An interview is the next step.'];
   }
@@ -261,7 +261,7 @@ function act(s,r){
     }
     case 'cancelBill':{
       const bill=find(s.bills,r.id);check(bill.active,'Already stopped.');bill.active=false;
-      if(bill.kind==='rent'&&bill.placeId===s.placeId)s.sheltered=false;
+      if(bill.kind==='rent'){find(s.places,bill.placeId).sheltered=false;if(bill.placeId===s.placeId)s.sheltered=false}
       return [5,'Ended '+bill.name+'.'];
     }
     case 'buyProperty':{

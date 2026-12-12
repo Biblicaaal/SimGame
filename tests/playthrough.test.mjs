@@ -86,3 +86,37 @@ test('F • unfamiliar profession and input recipe use common economic rules',()
   assert.ok(s.player.qualifications.includes('Kite acoustics'));assert.equal(s.businesses[0].input,'Silk');
   assert.throws(()=>step(s,{type:'produce',id:'business-2'}),/stock/);
 });
+test('decade simulation, nominal pay, monthly aggregates and reload stay bounded',()=>{
+  const n=step(start(),{type:'apply',role:'Bookbinder'},{type:'interview',id:'job-1'},{type:'accept',id:'job-1'},
+    {type:'routine',key:'work'},'rent',skip(3650));
+  assert.equal(n.dayCount,3650);
+  assert.equal(n.player.age,34);
+  assert.ok(n.jobs[0].shifts>2500);
+  assert.ok(n.jobs[0].wage<10*n.jobs[0].startWage);
+  assert.ok(n.ledger.length>8000);
+  assert.equal(unpack(pack(n)).cash,n.cash);
+});
+test('missed shifts warn before dismissal, and late-night care covers a full skip',()=>{
+  let n=step(start(),{type:'apply',role:'Bookbinder'},{type:'interview',id:'job-1'},{type:'accept',id:'job-1'},skip(7));
+  assert.equal(n.dayCount,3);assert.match(n.interruption,/expects/);
+  n=step(n,skip(7));assert.equal(n.jobs[0].status,'dismissed');
+  const late=start();late.elapsed=1390;late.needs.water=5;
+  const continued=step(late,skip(3));
+  assert.equal(continued.dayCount,3);assert.ok(continued.needs.health>50);
+});
+test('a personal loan conserves NPC cash, records repayments and keeps a lasting memory',()=>{
+  let s=start();for(let i=0;i<3;i++)s=applyAction(s,{type:'talk'});
+  const id=s.people[0].id,key='person:'+id;
+  const loan=step(s,{type:'loan',personId:id,amount:1000});
+  assert.equal(loan.accounts[key],s.accounts[key]-1000);
+  const paid=step(loan,{type:'repay',amount:1000});
+  assert.equal(paid.accounts[key],s.accounts[key]);assert.equal(paid.debt,0);
+  assert.ok(paid.people[0].memories.some(m=>m.note.includes('repayment')));
+});
+test('invalid nested data is rejected before replacing a life',()=>{
+  const s=staffed();
+  for(const change of [n=>n.needs.unrecognized=1,n=>n.player.age='<bad>',n=>n.people[0].placeId='unknown',
+    n=>n.journal=[],n=>n.businesses[0].employees[0].salary=-5,n=>n.routine.work='yes',n=>n.ledger[0].date='1970-01-01']){
+    const n=structuredClone(s);change(n);assert.throws(()=>unpack(n));
+  }
+});

@@ -52,7 +52,7 @@ try{
   await view('Inventory');await click('Drink');await view('Inventory');await click('Eat');await view('Overview');await click('Rest');
   await view('Businesses');await field('Company name','Bright Harbor');await click('Register company');
   await click('Fund business');await click('Buy supplies');await click('Hire');await click('Open for 3 hours');await click('Delegate daily');await click('Enable weekly draws');
-  await view('Calendar');await click('30 days');
+  await view('Calendar');await page.locator('[data-op*=work]').first().click();await click('30 days');
   await view('Finances');await click('Transfer');
   const game=await exportGame();
   assert.equal(game.accounts.savings,100);assert.ok(game.jobs[0].shifts>0);

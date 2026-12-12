@@ -14,7 +14,7 @@ export function borrow(s,amount,lender='world:credit',daily=false){
   else check(lender==='world:credit'&&amount<=s.credit*200,'Credit limit exceeded.');
   const rate=daily?500:here(s).economy.credit*10;
   const period=daily?1:30;
-  s.loans.push({id:'loan-'+s.turn+'-'+s.loans.length,balance:amount,lender,rate,period,due:s.dayCount+period});
+  s.loans.push({id:'loan-'+s.turn+'-'+s.loans.length,balance:amount,lender,rate,period,principal:amount,due:s.dayCount+period});
   transact(s,amount,p?p.name+' · personal loan':'Credit agreement','Loan liability',p?.id,lender);
   s.debt+=amount;
   if(p)connect(s,p,'Lent '+dollars(amount)+' to '+s.player.name);
@@ -42,8 +42,12 @@ export function workShift(s,job){
   manager.bonds.professional=bound(manager.bonds.professional+3);
   manager.bonds.reliability=bound(manager.bonds.reliability+2);
   if(job.shifts%20===0&&job.performance>=75){
-    job.wage=Math.round(job.wage*1.05);job.performance=55;
-    notify(s,'Promotion at '+job.employer+' to '+dollars(job.wage)+'/hour.');
+    const ceiling=Math.round(job.startWage*here(s).economy.prices/100*(1+Math.log1p(job.shifts/80)*.55));
+    const raised=Math.min(ceiling,Math.round(job.wage*1.05));
+    if(raised>job.wage){
+      job.wage=raised;job.performance=55;
+      notify(s,'Promotion at '+job.employer+' to '+dollars(job.wage)+'/hour.');
+    }
   }
   if(job.performance<15){job.status='dismissed';notify(s,'Dismissed by '+job.employer,true)}
   return gross-tax;
@@ -98,6 +102,9 @@ function household(s){
   Object.assign(n,{food:78,water:82,sleep:90,hygiene:80,energy:84,condition:bound(n.condition+1),
     health:bound(n.health+(s.sheltered?2:s.market?0:-8)),security:bound(n.security+(s.sheltered?2:-1)),
     stress:bound(n.stress+(s.debt?1:-1)),loneliness:bound(n.loneliness+1),social:bound(n.social-1)});
+  n.happiness=bound(n.happiness+(n.loneliness>70?-1:n.social>50?1:0));
+  n.motivation=bound(n.motivation+(n.happiness<25?-1:1));
+  n.comfort=bound(n.comfort+(s.sheltered?2:-1));
   return true;
 }
 function month(s){
@@ -125,6 +132,11 @@ function month(s){
   for(const p of s.people.filter(x=>x.alive)){
     p.needs.energy=50+hash(p.id+d)%51;p.needs.social=bound(p.needs.social-3);
     if(s.elapsed-p.lastSeen>30*DAY){p.bonds.affection=bound(p.bonds.affection-2);p.trust=bound(p.trust-1)}
+    if(s.places.length>1&&p.age>=18&&!p.ties.length&&hash(p.id+s.seed+d)%29===0){
+      const dest=s.places[(s.places.findIndex(x=>x.id===p.placeId)+1)%s.places.length];
+      p.placeId=dest.id;p.memories.push({at:s.elapsed,note:'Moved to '+dest.name+'.'});
+      notify(s,p.name+' relocated to '+dest.name+'.');
+    }
     if(hash(p.id+s.seed+d)%7===0&&p.age>=18&&!p.ties.length){
       p.schedule=p.schedule==='Early shift'?'Late shift':'Early shift';
       post(s,'world:employers','person:'+p.id,prices(s).wage*3,p.name+' · side work','Household earnings',p.id);
@@ -138,9 +150,14 @@ function dayEnd(s,automate){
   const d=++s.dayCount;
   s.checkpoint+=DAY;
   for(const loan of s.loans.filter(x=>x.balance&&x.due<=d)){
-    const charge=Math.round(loan.balance*loan.rate/10000);
+    loan.principal??=loan.balance;
+    const charge=Math.round(Math.min(loan.balance,loan.principal)*loan.rate/10000);
     loan.balance+=charge;s.debt+=charge;loan.due+=loan.period;
     notify(s,'Loan interest '+dollars(charge)+'. Balance '+dollars(s.debt)+'.');
+    if(loan.period===1&&d%30===0){
+      loan.period=30;loan.rate=150;loan.due=d+30;
+      notify(s,'The personal loan converts to monthly installments at 1.5%.');
+    }
     if(loan.period===30){
       const payment=Math.min(loan.balance,Math.max(100,Math.ceil(loan.balance/10)));
       if(s.cash>=payment)repay(s,payment);
@@ -152,7 +169,7 @@ function dayEnd(s,automate){
       transact(s,-bill.amount,bill.name,'Recurring expense',bill.id);bill.due+=bill.interval;
     }else{
       bill.active=false;s.credit=bound(s.credit-4);
-      if(bill.kind==='rent'&&bill.placeId===s.placeId)s.sheltered=false;
+      if(bill.kind==='rent'){s.places.find(x=>x.id===bill.placeId).sheltered=false;if(bill.placeId===s.placeId)s.sheltered=false}
       notify(s,bill.name+' could not be paid. Agreement suspended.',true);
     }
   }
@@ -172,9 +189,22 @@ function dayEnd(s,automate){
       p.trust=bound(p.trust+1);connect(s,p,'Caught up during a routine visit.',1);
     }
   }
+  for(const j of s.jobs.filter(j=>j.status==='employed'&&j.lastShift<d-1&&(d-1)%7<5)){
+    j.missed++;
+    if(j.missed===3)notify(s,j.employer+' expects you back at work.',true);
+    if(j.missed>=5){
+      j.status='dismissed';
+      const p=s.people.find(p=>p.id===j.contact);
+      p.bonds.reliability=bound(p.bonds.reliability-25);
+      p.ties=p.ties.filter(t=>t!=='Manager');
+      connect(s,p,'Missed five scheduled shifts.',-8);
+      notify(s,j.employer+' ended your contract after repeated absences.',true);
+    }
+  }
   if(d%30===0)month(s);
   if(d%7===0)s.weather=['Overcast','Clear skies','A front moving in','A sharp wind'][hash(s.placeId+d)%4];
-  if(dateAt(s.elapsed).slice(5)===s.player.birthday){
+  const today=dateAt(s.elapsed);
+  if(today.slice(5)===s.player.birthday||(s.player.birthday==='02-29'&&today.slice(5)==='02-28'&&dateAt(s.elapsed+DAY).slice(5)==='03-01')){
     s.player.age++;
     notify(s,'Birthday · '+s.player.age+' years old.');
     if(s.player.age>=85+hash(s.player.name)%16){s.needs.health=0;notify(s,'A life has ended. Choose a successor.',true)}

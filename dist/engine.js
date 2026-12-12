@@ -36,7 +36,7 @@ export function applyAction(original,request){
  guard(original,request);
  if(original.needs.health<=0)throw Error('This life has ended. Start a new life or undo the last turn.');
  if(original.elapsed>=original.checkpoint)throw Error('Review your day before continuing.');
- const s=clone(original),type=Object.hasOwn(ACTIONS,request.type)?request.type:'custom',b=prices(s);
+ const s=clone(original);s.interruption='';const type=Object.hasOwn(ACTIONS,request.type)?request.type:'custom',b=prices(s);
  let minutes=type==='wait'&&!request.continuous?Math.min(60,s.checkpoint-s.elapsed):ACTIONS[type].minutes,details=[],dialogue=[],title=ACTIONS[type].label,narrative='',effects=[],start=s.elapsed;
  if(!request.continuous&&minutes>s.checkpoint-s.elapsed)throw Error(`Only ${s.checkpoint-s.elapsed} minutes remain in this day. Try a shorter action or wait until dawn.`);
  const fail=(why)=>{minutes=15;details.push(why);};
@@ -99,7 +99,7 @@ export function applyAction(original,request){
  const cost=Math.round(b.seed*.13),units=2+Math.floor(rng(s)*4),price=Math.round(b.wage*.72),revenue=units*price;
  if(s.cash<cost){fail(`You need ${money(cost)} for operating supplies.`);break;}
  transact(s,-cost,`${biz.name} · operating supplies`,'Business expense');transact(s,revenue,`${biz.name} · ${units} customers`,'Business income');biz.costs+=cost;biz.revenue+=revenue;biz.stock=Math.max(0,biz.stock-units)+2;
- if(s.people[0]?.trust>=40&&!biz.partnership){biz.partnership=true;effects.push(`${s.people[0].name} becomes a referral partner`);}if(biz.partnership){let bonus=Math.round(revenue*.1);transact(s,bonus,`${biz.name} · partner referrals`,'Business income');biz.revenue+=bonus;}
+ const partner=s.people.find(x=>x.placeId===s.placeId&&x.alive&&x.trust>=40);if(partner&&!biz.partnership){biz.partnerId=partner.id;biz.partnership=true;effects.push(partner.name+' becomes a referral partner');}if(biz.partnership){let bonus=Math.round(revenue*.1);transact(s,bonus,`${biz.name} · partner referrals`,'Business income');biz.revenue+=bonus;}
  s.needs.energy-=12;s.reputation=bounded(s.reputation+2,-100,100);details.push(`You open ${biz.name} for three hours. ${units} customers bring in ${money(revenue)} against ${money(cost)} in supply costs.${biz.partnership?' Your referral partner sends a little more work your way.':''}`);effects.push(`Operating profit ${money(revenue-cost)}`);}break;
  case 'wait':minutes=request.continuous?60:Math.min(60,s.checkpoint-s.elapsed);details.push('You let the hour pass. Light shifts, sounds change, and the day continues.');break;
  case 'custom':details.push('You consider the attempt, but its outcome is not resolved in offline mode. Connect an AI narrator for free-form interpretation, or choose a suggested action.');break;
@@ -129,13 +129,16 @@ export function continueDay(original){
 }
 export function migrate(raw){
  const s=structuredClone(raw);
- if(s?.version===1)initialize(s);
+ if(s?.version===1){
+   check(!s.people.some(p=>p.bonds)&&!s.businesses.some(b=>b.account),'Inconsistent legacy schema.');
+   initialize(s);
+ }
  assertState(s);return s;
 }
 export function assertState(s){
  if(s.version!==VERSION||typeof s.id!=='string'||!Object.hasOwn(BIOMES,s.location?.biome)||typeof s.location.name!=='string'||s.location.name.length>120)throw Error('Invalid save format');
  for(const k of ['cash','debt','elapsed','checkpoint','turn','seed'])if(!Number.isSafeInteger(s[k])||s[k]<0)throw Error(`Invalid ${k}`);
- if(s.cash>1e12||s.debt>1e12||s.elapsed>s.checkpoint||s.checkpoint%1440!==0)throw Error('Invalid save bounds');
+ if(s.elapsed>s.checkpoint||s.elapsed<s.checkpoint-1440||s.checkpoint%1440!==0||s.checkpoint<1440)throw Error('Invalid save bounds');
  for(const k of ['health','energy','food','water'])if(!Number.isFinite(s.needs?.[k])||s.needs[k]<0||s.needs[k]>100)throw Error('Invalid needs');
  for(const k of ['journal','ledger','inventory','people','businesses','memories'])if(!Array.isArray(s[k]))throw Error(`Invalid ${k}`);
  if(!Number.isFinite(s.reputation)||s.reputation< -100||s.reputation>100||!Number.isSafeInteger(s.explored)||s.explored<0||typeof s.market!=='boolean'||typeof s.sheltered!=='boolean')throw Error('Invalid world state');
@@ -152,11 +155,11 @@ export function assertState(s){
 }
 export function context(s,attempt=''){
  const relevant=list=>[...list.filter(x=>attempt.toLowerCase().includes(x.name.toLowerCase())),...list.filter(x=>x.placeId===s.placeId),...list.slice(-5)].filter((x,i,a)=>a.indexOf(x)===i).slice(0,12);
- return {location:s.location,area:here(s),date:dateAt(s.elapsed),clock:clock(s),day:day(s),minutesLeft:s.checkpoint-s.elapsed,
+ return {location:s.location,area:{...here(s),sites:here(s).sites.slice(-15)},date:dateAt(s.elapsed),clock:clock(s),day:day(s),minutesLeft:s.checkpoint-s.elapsed,
  player:{...s.player,history:s.player.history.slice(-3),skills:s.player.skills.slice(-20)},cashCents:s.cash,debtCents:s.debt,netWorth:worth(s),
  bank:s.accounts.bank,savings:s.accounts.savings,needs:s.needs,reputation:s.reputation,marketAccessible:s.market,sheltered:s.sheltered,
  inventory:relevant(s.inventory),relationships:relevant(s.people).map(p=>({...p,memories:p.memories.slice(-4)})),
- businesses:relevant(s.businesses).map(b=>({...b,balance:s.accounts[b.account]})),properties:relevant(s.assets),jobs:s.jobs.slice(-10),bills:s.bills.filter(x=>x.active).slice(-10),
+ businesses:relevant(s.businesses).map(b=>({...b,employees:b.employees.slice(-12),contracts:b.contracts.slice(-5),balance:s.accounts[b.account]})),properties:relevant(s.assets),jobs:s.jobs.slice(-10),bills:s.bills.filter(x=>x.active).slice(-10),
  loans:s.loans.filter(x=>x.balance),summary:s.summaries.slice(-3),worldFacts:s.memories.filter(x=>x.kind==='world').slice(-15),
  recentEvents:s.journal.slice(-6).map(x=>({action:x.action,outcome:x.narrative.slice(0,700),dialogue:x.dialogue.slice(-2)})),recentTransactions:s.ledger.slice(-6)};
 }
