@@ -195,19 +195,19 @@ export function advance(s,minutes,automate=false,activity='wait'){
   const start=s.elapsed,goal=start+minutes;
   while(s.elapsed<goal&&s.needs.health>0){
     const slice=Math.min(goal-s.elapsed,s.checkpoint-s.elapsed);
-    const routine=automate&&slice>=720&&s.routine.care&&s.lastCareDay!==s.dayCount;
+    const routine=automate&&s.routine.care&&goal-s.elapsed>=DAY&&s.lastCareDay!==s.dayCount;
     if(routine){
       if(!household(s))break;
       s.lastCareDay=s.dayCount;
       if(s.routine.work&&s.dayCount%7<5){
-        let available=Math.min(slice,600);
+        let available=600;
         for(const job of s.jobs.filter(x=>x.status==='employed'&&x.placeId===s.placeId&&x.lastShift!==s.dayCount)){
           if(available<job.hours*60)continue;
           workShift(s,job);available-=job.hours*60;
           s.needs.energy=bound(s.needs.energy-20);
         }
       }
-    }else{
+    }else if(!automate||!s.routine.care||minutes<DAY||goal%DAY!==start%DAY){
       const h=slice/60,n=s.needs;
       n.food-=h*2.7;n.water-=h*(s.location.biome==='desert'?6:4);n.energy-=h*3.2;
       if(!s.sheltered&&!s.market)n.health-=h*prices(s).danger;

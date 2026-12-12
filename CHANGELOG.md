@@ -9,3 +9,5 @@
 - AI-first structured storyteller, offline actions, local save, journal and basic finances.- Added versioned world records, account reconciliation, continuous time support, geographic seeds and recoverable save envelopes.
 
 - Added jobs, firms, stock, payroll, weekly distributions, property, family, credit and interruptible time skips.
+
+- Replaced the day-limited interface with management panels and indexed saves. Added a local-only provider gateway, mock and installed Ollama support, AI management operations and browser verification.

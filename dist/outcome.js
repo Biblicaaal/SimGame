@@ -1,3 +1,4 @@
+import {manage} from './commands.js';
 import {guard,finish,wellness,practice,setupFirm,person as enrich} from './life.js';
 import {check,transact} from './accounts.js';
 import {borrow,repay} from './calendar.js';
@@ -17,10 +18,18 @@ export function applyAIOutcome(original,request,outcome){
  if(original.needs.health<=0)throw Error('This life has ended. Start a new life or undo the last turn.');
  if(original.elapsed>=original.checkpoint)throw Error('Review your day before continuing.');
  if(!outcome||typeof outcome.narrative!=='string'||outcome.narrative.trim().length<5||typeof outcome.title!=='string'||!outcome.title.trim())throw Error('The AI returned an incomplete scene.');
+ if(outcome.operation){
+   check(Object.keys(outcome).every(k=>['title','narrative','dialogue','operation'].includes(k)),'Cannot mix an operation with direct edits.');
+   const op=outcome.operation;
+   check(typeof op.type==='string'&&!['successor','routine','cancelBill'].includes(op.type),'Unsupported AI operation.');
+   return manage(original,{...op,requestId:request.requestId,revision:request.revision},{
+     action:text(request.text,1000),intro:text(outcome.narrative,1500),title:text(outcome.title,100),
+     dialogue:list(outcome.dialogue,'dialogue',6).map(x=>({speaker:text(x.speaker,60),text:text(x.text,600)}))});
+ }
  const minutes=integer(outcome.minutes,1,request.continuous?720:Math.min(720,original.checkpoint-original.elapsed),'duration');
  const s=copy(original),start=s.elapsed,effects=[];s.turn++;s.pending=null;
  for(const key of Object.keys(outcome))check(['title','narrative','minutes','dialogue','needsDelta','inventory','relationships','businesses','world','memories','suggestions','activity','transactions','skill','operation'].includes(key),'Unsupported AI operation.');
- check(!outcome.operation,'Unsupported AI operation.');
+
  const world=outcome.world??{};
  if(world.locationName&&world.locationName!==s.location.name){
    check(minutes>=60&&typeof world.locationName==='string','Travel requires at least an hour.');

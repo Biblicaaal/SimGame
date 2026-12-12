@@ -1,92 +1,230 @@
-import {createGame,migrate,continueDay,assertState,applyNarration,money,clock,day,BIOMES,PRESETS,ACTIONS} from './engine.js';
-import {PROVIDERS,narrate,completion} from './ai.js';
+import {createGame,continueDay,BIOMES} from './engine.js';
+import {countries,randomPlace} from './places.js';
+import {manage} from './commands.js';
 import {resolveTurn} from './turn.js';
-import {readNarratorPreference,saveNarratorPreference} from './narrator-preference.js';
-const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const SAVE='elsewhere.save.v1',BACKUP='elsewhere.undo.v1';let state,previous=null,view='story',busy=false,controller=null,spawnPreset=null;
-let config=readNarratorPreference(localStorage);
-try{const raw=localStorage.getItem(SAVE);state=raw?migrate(JSON.parse(raw)):createGame();assertState(state);const old=localStorage.getItem(BACKUP);if(old){previous=migrate(JSON.parse(old));assertState(previous);}}catch{state=createGame();queueMicrotask(()=>notice('The previous save could not be loaded. A new life is ready; your old save has not been overwritten. Export before making a move if you need to recover it.'));}
-function persist(){try{localStorage.setItem(SAVE,JSON.stringify(state));if(previous)localStorage.setItem(BACKUP,JSON.stringify(previous));else localStorage.removeItem(BACKUP);$('saveStatus').textContent='Saved on this device';}catch{$('saveStatus').textContent='Save unavailable · export your life';notice('This browser could not save your game. Use Export save to keep your progress.');}}
-function notice(message,retry=false){$('notice').hidden=false;$('notice').innerHTML=esc(message)+(retry?' <button id="retryNarration">Retry narration</button>':'');if(retry)$('retryNarration').onclick=retryScene;}
-function clearNotice(){$('notice').hidden=true;}
-function timeAt(t){return clock({elapsed:t});}
-function setBusy(value,text=''){busy=value;document.querySelectorAll('[data-action],[data-suggestion],[data-item],#submitAction,#businessButton,#newButton,#undoButton,#importButton,#settingsButton').forEach(x=>x.disabled=value);$('requestStatus').textContent=value?(text||'THE WORLD IS RESPONDING…'):'THE NEXT MOVE IS YOURS';$('cancelButton').hidden=!value;$('actionInput').disabled=value;$('undoButton').disabled=value||!previous;}
-function terrain(){const wild=!state.market,b=state.location.biome;return `<svg viewBox="0 0 280 170" role="img" aria-label="${esc(BIOMES[b].label)} terrain sketch"><defs><pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#38482e" stroke-width=".6"/></pattern><pattern id="blocks" width="40" height="35" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)"><rect x="4" y="4" width="29" height="23" rx="2" fill="#3b4a2d" stroke="#52623d" stroke-width=".6"/></pattern></defs><rect width="280" height="170" fill="url(#grid)"/>${wild?'<path d="M-20 130Q60 15 140 80T300 40M-20 150Q60 35 140 100T300 60M-20 110Q60 -5 140 60T300 20M-20 170Q60 55 140 120T300 80" stroke="#526342" fill="none" stroke-width="1"/>':'<rect x="-30" y="-10" width="370" height="210" fill="url(#blocks)"/>'}<path d="M235 -10C185 30 240 65 210 94S175 135 205 180H300V-10Z" fill="#273e37" stroke="#66816b" stroke-width="1"/><path d="M-10 150C50 100 70 136 110 85S165 60 190 -10" stroke="#b6c17e" fill="none" stroke-width="2" stroke-dasharray="3 5"/><circle cx="112" cy="88" r="16" fill="#d3e88c" opacity=".12"/><circle cx="112" cy="88" r="7" fill="#d3e88c"/><circle cx="112" cy="88" r="2" fill="#202a19"/><text x="130" y="92" font-family="monospace" font-size="10" fill="#d3e88c">YOU ARE HERE</text><path d="M253 20V40M248 27L253 20 258 27" stroke="#a5b58d" fill="none"/><text x="250" y="15" font-size="8" fill="#a5b58d" font-family="monospace">N</text></svg>`;}
-function render(){
- const s=state,b=BIOMES[s.location.biome],remaining=s.checkpoint-s.elapsed;
- $('dayNumber').textContent=`DAY ${String(Math.min(day(s),s.checkpoint/1440)).padStart(2,'0')}`;$('clock').textContent=clock(s);$('timeLeft').textContent=`${Math.floor(remaining/60)}h ${remaining%60}m remaining`;
- $('dayPhrase').textContent=s.turn?`${s.turn} choices. A life taking shape.`:'Nothing to your name. Everything ahead.';
- $('locationName').textContent=s.location.name;$('landmark').textContent=s.location.landmark;$('coords').textContent=s.location.coords;$('biomeTag').textContent=b.label;$('weather').textContent=s.weather||b.weather;$('placeStatus').textContent=s.market?'Trading and casual work within reach':'Remote terrain · no market in reach';$('map').innerHTML=terrain();
- const labels={health:'Health',energy:'Energy',food:'Nourishment',water:'Hydration'};$('needs').innerHTML=Object.entries(labels).map(([k,label])=>`<div class="need"><div class="need-top"><span>${label}</span><strong>${Math.round(s.needs[k])}<span> / 100</span></strong></div><div class="meter ${s.needs[k]<25?'low':''}" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.needs[k]}"><div style="width:${s.needs[k]}%"></div></div></div>`).join('');
- $('healthWord').textContent=s.needs.health>60?'HOLDING UP':s.needs.health>25?'WEARING THIN':'AT RISK';$('shelterStatus').textContent=s.sheltered?'⌂ Shelter secured':'⌂ No shelter secured';
- $('cash').textContent=money(s.cash);$('cashChange').textContent=`${s.cash>=800?'+':''}${money(s.cash-800)} since waking up`;$('debt').textContent=money(s.debt);
- const assets=s.businesses.reduce((n,x)=>n+x.invested,0)+s.inventory.reduce((n,x)=>n+x.qty*x.value,0);$('netWorth').textContent=money(s.cash+assets-s.debt);
- const balances=s.ledger.map(x=>x.balance),max=Math.max(2000,...balances),points=balances.length>1?balances.map((x,i)=>`${i/(balances.length-1)*240},${46-x/max*40}`).join(' '):`0,${46-s.cash/max*40} 240,${46-s.cash/max*40}`;
- $('cashChart').innerHTML=`<svg viewBox="0 0 240 50" preserveAspectRatio="none"><path d="M0 46H240" stroke="#35412c"/><polyline points="${points}" fill="none" stroke="#b4cb79" stroke-width="1.5"/></svg>`;
- $('journalCount').textContent=s.journal.length;$('modeBadge').textContent=config.provider==='offline'?'Offline storyteller':config.key?PROVIDERS[config.provider].name.split(' · ')[0]+' · AI game master':'AI narrator · key needed';$('modeBadge').classList.toggle('connected',config.provider!=='offline'&&!!config.key);
- $('composerHelp').textContent=config.provider==='offline'?'Offline mode · use suggestions or simple action words.':config.key?'AI resolves your move · one request per turn.':'Connect your AI narrator to make your next move.';
- const suggestions=s.market?[['work','Pick up a shift',`3 hr · ~${money(b.wage*3)}`,'◫'],['talk','Meet a local','25 min · build trust','☏'],['eat','Get something to eat',`30 min · ${s.inventory.some(x=>x.id==='ration')?'ration available':money(b.food)}`,'◒'],['drink','Find drinking water','15 min · stay hydrated','♧']]:[['explore','Follow a possible trail','1 hr · find signs of life','⌖'],['forage','Search for supplies','90 min · uncertain finds','♧'],['shelter','Make a shelter','90 min · reduce exposure','⌂'],['drink','Drink some water','15 min · use a supply','◒']];
- if(s.needs.energy<30)suggestions[0]=['rest','Catch your breath','1 hr · regain energy','☾'];
- if(config.provider==='offline')$('opportunities').innerHTML=suggestions.map(([type,title,sub,icon])=>`<button class="possibility" data-action="${type}"><span class="action-icon">${icon}</span><span><strong>${title}</strong><small>${sub}</small></span></button>`).join('')+`<button class="possibility" data-action="look"><span class="action-icon">◎</span><span><strong>Take a look around</strong><small>15 min · know your surroundings</small></span></button>`;
- else{const ideas=Array.isArray(s.suggestions)&&s.suggestions.length?s.suggestions:[{label:'Take in your surroundings',text:'I look carefully at my surroundings, looking for people and signs of opportunity.'},{label:'Look for someone to speak with',text:'I look for someone nearby and introduce myself, if anyone is there.'},{label:'Check my immediate needs',text:'I take stock of my supplies and look for a practical way to get clean water and food.'}];$('opportunities').innerHTML=ideas.map((idea,i)=>`<button class="possibility" data-suggestion="${i}"><span class="action-icon">✳</span><span><strong>${esc(idea.label)}</strong><small>Let the world respond</small></span></button>`).join('');document.querySelectorAll('[data-suggestion]').forEach(x=>{x.disabled=busy;x.onclick=()=>run({text:ideas[+x.dataset.suggestion].text});});}
- $('economy').innerHTML=[['Casual work',money(b.wage)+'/hr'],['Simple meal',money(b.food)],['Clean water',money(b.water)],['Basic bed',money(b.bed)],['Microbusiness setup',money(b.seed)]].map(([a,v])=>`<div class="economy-row"><span>${a}</span><strong>${v}</strong></div>`).join('');
- $('repValue').textContent=s.reputation;$('repLabel').textContent=s.reputation>=20?'A familiar face':s.reputation>=8?'Getting known':'A stranger';
- const facts=s.memories.filter(x=>x.kind==='world');$('memoryPreview').textContent=facts.at(-1)?.fact||(s.people.length?`${s.people[0].name} knows your name. Trust: ${s.people[0].trust}/100.`:'No one here knows your name. Yet.');
- $('undoButton').disabled=!previous||busy;renderContent();setBusy(busy);if(s.needs.health<=0)notice('This life ended from exposure or unmet needs. You can undo your last turn or begin a new life.');
+import {PROVIDERS,completion} from './ai.js';
+import {saveNarratorPreference,readNarratorPreference} from './narrator-preference.js';
+import {openSaves,pack,unpack} from './saves.js';
+import {esc,views,nav,side,status,page,settings,journal} from './views.js';
+const $=id=>document.getElementById(id);
+const cents=value=>Math.round(Number(value)*100);
+let s,previous,db,slots=new Map(),available={},busy=false,controller,view='Overview',period='',visible=25,saveLabel='Loading…';
+let config={...readNarratorPreference(localStorage),proxy:true};
+function notice(message='',setup=false){
+  $('notice').hidden=!message;
+  $('notice').innerHTML=esc(message)+(setup?' <button data-view="Settings">Narrator settings</button> <button id="offline">Choose offline</button>':'');
 }
-function renderContent(){
- const s=state,c=$('content');document.querySelectorAll('.tab').forEach(x=>{x.classList.toggle('active',x.dataset.view===view);x.setAttribute('aria-current',x.dataset.view===view?'page':'false');});
- const titles={story:['THE STORY SO FAR',s.turn?'A life in the making.':'Every life starts somewhere.'],ledger:['EVERY CENT HAS A STORY','Keep an eye on the numbers.'],ventures:['MAKE A LIVING','From getting by to building something.'],people:['NO ONE MAKES IT ALONE','The people along the way.'],inventory:['WHAT YOU CARRY','A little can go a long way.']};$('viewEyebrow').textContent=titles[view][0];$('viewTitle').textContent=titles[view][1];
- if(view==='story'){
- c.innerHTML=s.journal.map((e,i)=>`<article class="scene"><div class="scene-meta"><span class="chapter">${e.turn===0?'THE BEGINNING':`MOMENT ${String(e.turn).padStart(2,'0')}`}</span><time>DAY ${Math.floor(e.time/1440)+1} · ${timeAt(e.time)}</time></div>${e.action?`<div class="player-action">${esc(e.action)}</div>`:''}<h3>${esc(e.title)}</h3><p>${esc(e.narrative)}</p>${(e.dialogue||[]).map(d=>`<div class="dialogue"><strong>${esc(d.speaker)}</strong><p>“${esc(d.text)}”</p></div>`).join('')}<div class="effects">${(e.effects||[]).map(x=>`<span class="effect">${esc(x)}</span>`).join('')}</div><div class="source-label">${esc(e.source)}</div></article>`).join('');
- }else if(view==='ledger'){
- const income=s.ledger.filter(x=>x.counter.endsWith('income')).reduce((n,x)=>n+x.amount,0);c.innerHTML=`<div class="table-toolbar"><span>All entries · integer-cent accounting</span><button class="small-button" id="csvButton">Export CSV</button></div><div class="summary-strip"><span>Earned ${money(income)}</span><span>Cash ${money(s.cash)}</span></div><table class="data-table"><thead><tr><th>TIME</th><th>TRANSACTION</th><th class="number">AMOUNT</th><th class="number">BALANCE</th></tr></thead><tbody>${s.ledger.map(x=>`<tr><td>${timeAt(x.time)}<span class="tx-counter">Day ${Math.floor(x.time/1440)+1}</span></td><td>${esc(x.label)}<span class="tx-counter">${esc(x.counter)}</span></td><td class="number ${x.amount>=0?'positive':'negative'}">${x.amount>0?'+':''}${money(x.amount)}</td><td class="number">${money(x.balance)}</td></tr>`).join('')}</tbody></table><p class="field-note">Business tools and stock use their startup cost as a placeholder asset value. Loan interest is added to debt at each dawn checkpoint.</p>`;$('csvButton').onclick=exportCSV;
- }else if(view==='ventures'){
- c.innerHTML=s.businesses.length?s.businesses.map(b=>`<article class="venture-card"><span class="venture-kind">${esc(b.kind)} · owner-operated</span><h3>${esc(b.name)}</h3><div class="venture-numbers"><div><small>Revenue</small><strong>${money(b.revenue)}</strong></div><div><small>Supply costs</small><strong>${money(b.costs)}</strong></div><div><small>Operating profit</small><strong class="positive">${money(b.revenue-b.costs)}</strong></div></div><p class="muted">${b.partnership?esc((s.people.find(p=>p.id===b.partnerId)||s.people[0])?.name)+' sends you referral customers.':'Local customers. A small beginning.'} · ${b.stock} units in stock</p><button class="outline" data-action="operate" data-business="${esc(b.id)}">${config.provider==='offline'?'Open for a three-hour shift':'Open for customers'}</button></article>`).join('')+`<button class="outline full" id="anotherBusiness">Start another venture</button>`:empty('◫','Your first venture is still an idea.',config.provider==='offline'?'Earn startup money, find customers, and build something small. Four microbusiness types are available offline.':'Pitch an idea to the AI, find customers, and negotiate a practical way to begin.','Plan a business','openBusiness');
- if($('anotherBusiness'))$('anotherBusiness').onclick=openBusiness;if($('openBusiness'))$('openBusiness').onclick=openBusiness;
- }else if(view==='people'){
- c.innerHTML=s.people.length?s.people.map(p=>`<article class="person-card"><span class="venture-kind">${esc(p.role)}</span><h3>${esc(p.name)}</h3><p>${esc(p.notes)}</p><div class="meter"><div style="width:${p.trust}%"></div></div><p>Trust ${p.trust}/100 · ${config.provider==='offline'?(p.trust>=40?'Ready to refer customers':p.trust>=20?'Open to a small personal loan':'Still getting to know you'):'A relationship shaped by your choices'}</p><button class="outline" data-action="talk" data-person="${esc(p.id)}">Talk with ${esc(p.name)}</button> <button class="outline" data-action="${s.debt?'repay':'borrow'}" data-person="${esc(p.id)}">${s.debt?'Discuss repaying '+money(s.debt):config.provider==='offline'?'Ask for a $30 loan':'Ask about a small loan'}</button></article>`).join(''):empty('☏','Strangers, for now.','Find a settlement and introduce yourself. Trust can lead to work, loans, and referral partnerships.','Introduce yourself','meetPerson');if($('meetPerson'))$('meetPerson').onclick=()=>run({type:s.market?'talk':'explore'});
- }else if(view==='inventory'){
- c.innerHTML=`<p class="data-intro">Food and water keep you going. Salvage can become your next bit of working capital.</p><table class="data-table"><thead><tr><th>ITEM</th><th class="number">QTY</th><th class="number">VALUE</th><th>USE</th></tr></thead><tbody>${s.inventory.map((i,index)=>`<tr><td>${esc(i.name)}</td><td class="number">${i.qty}</td><td class="number">${money(i.value*i.qty)}</td><td><button class="small-button" data-item="${index}">${i.id==='salvage'?'Sell all':'Use one'}</button></td></tr>`).join('')||'<tr><td colspan="4">Your pockets are empty.</td></tr>'}</tbody></table><div class="dialog-actions"><button class="outline" data-action="forage">Gather supplies</button><button class="outline" data-action="shelter">Make shelter</button><button class="outline" data-action="sleep">Sleep · 8 hr</button><button class="outline" data-action="rest">Rest · 1 hr</button></div>`;
- }
- document.querySelectorAll('[data-action]').forEach(x=>{x.disabled=busy;x.onclick=()=>{const p=s.people.find(p=>p.id===x.dataset.person);run({type:x.dataset.action,businessId:x.dataset.business,personId:p?.id,text:p?`${ACTIONS[x.dataset.action].label} with ${p.name}.`:undefined});};});
- document.querySelectorAll('[data-item]').forEach(x=>{x.disabled=busy;x.onclick=()=>{const i=s.inventory[+x.dataset.item];run({type:i.id==='ration'?'eat':i.id==='bottle'?'drink':i.id==='salvage'?'sell':'custom',text:i.id==='salvage'?`I try to sell my ${i.qty} bundles of ${i.name}.`:`I try to use one ${i.name} from my inventory.`,itemId:i.id});};});
+function ready(){
+  return ['offline','mock'].includes(config.provider)||available[config.provider];
 }
-function empty(icon,title,text,label,id){return `<div class="empty-state"><span class="empty-icon">${icon}</span><h3>${title}</h3><p>${text}</p><button class="outline" id="${id}">${label}</button></div>`;}
-function scrollStory(){if(view==='story')$('content').scrollTop=$('content').scrollHeight;}
-async function run(request){
- if(busy)return;if(state.elapsed>=state.checkpoint){showRecap();return;}
- if(config.provider!=='offline'&&!config.key){notice('Reconnect your AI narrator to continue. Your turn has not advanced.');$('settingsButton').click();return;}
- clearNotice();let committed=false;controller=new AbortController();setBusy(true,config.provider==='offline'?'RESOLVING YOUR MOVE…':'THE AI IS RESOLVING YOUR MOVE…');
- try{
- const next=await resolveTurn(state,request,config,{signal:controller.signal});
- previous=state;state=next;committed=true;persist();view='story';render();scrollStory();$('actionInput').value='';
- }catch(e){notice(`${e.message} No changes were made to your turn.`);}
- finally{controller=null;setBusy(false);if(committed&&state.elapsed>=state.checkpoint&&state.needs.health>0)showRecap();}
+function lock(value){
+  busy=value;
+  for(const element of document.querySelectorAll('button:not(#cancel),textarea,input,select'))element.disabled=value;
+  $('undo').disabled=value||!previous;
+  $('cancel').hidden=!value||!controller;
+  $('submitAction').textContent=value?'Working…':'Make your move ↵';
 }
-async function retryScene(){if(busy||!state.pending)return;if(config.provider==='offline'){$('settingsButton').click();return;}controller=new AbortController();setBusy(true,'THE WORLD IS RESPONDING…');try{const data=await narrate(state,config,{signal:controller.signal});state=applyNarration(state,data);persist();clearNotice();render();scrollStory();}catch(e){notice(e.message,true);}finally{controller=null;setBusy(false);}}
-function openBusiness(){if(busy)return;$('businessTerms').textContent=config.provider==='offline'?`Startup capital: ${money(BIOMES[state.location.biome].seed)}. You have ${money(state.cash)}. Setting up takes two hours.`:`You have ${money(state.cash)}. Pitch any practical business idea. The AI will resolve the setup, costs, and reactions from the world.`;$('businessDialog').showModal();}
-function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function exportCSV(){const rows=[['Day','Time','Transaction','Counter account','Amount USD','Cash balance USD'],...state.ledger.map(x=>[Math.floor(x.time/1440)+1,timeAt(x.time),x.label,x.counter,(x.amount/100).toFixed(2),(x.balance/100).toFixed(2)])];const cell=(v,i)=>{let t=String(v);if(i===2||i===3)t=t.replace(/^[=+@-]/,"'$&");return '"'+t.replaceAll('"','""')+'"';};download('elsewhere-ledger.csv',rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv');}
-function showRecap(){if($('recapDialog').open)return;const n=state.checkpoint/1440;$('recapTitle').textContent=`${state.needs.health>0?'You made it through':'The end of'} day ${n}.`;$('recapBody').innerHTML=`<p class="muted">No score to beat. Just the life you are building, one choice at a time.</p><div class="recap-grid"><div><small>Cash on hand</small><strong>${money(state.cash)}</strong></div><div><small>Outstanding debt</small><strong>${money(state.debt)}</strong></div><div><small>People met</small><strong>${state.people.length}</strong></div><div><small>Ventures started</small><strong>${state.businesses.length}</strong></div></div><p class="field-note">Your state and full journal are saved. Continue the sandbox into another day.${state.debt?' Your loan will accrue 5% interest when you continue.':''}</p>`;$('recapDialog').showModal();}
-document.querySelectorAll('.tab').forEach(x=>x.onclick=()=>{view=x.dataset.view;renderContent();});
-document.querySelector('.brand').onclick=e=>{e.preventDefault();view='story';renderContent();};
-$('actionForm').onsubmit=e=>{e.preventDefault();const text=$('actionInput').value.trim();if(text)run({text});};
-$('actionInput').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('actionForm').requestSubmit();}};
-$('undoButton').onclick=()=>{if(busy||!previous)return;state=previous;previous=null;clearNotice();persist();render();scrollStory();};
-$('cancelButton').onclick=()=>controller?.abort();$('businessButton').onclick=openBusiness;
-$('businessForm').onsubmit=e=>{e.preventDefault();$('businessDialog').close();run({type:'business',name:$('businessName').value,kind:$('businessKind').value});};
-$('exportButton').onclick=()=>download(`elsewhere-day-${day(state)}.json`,JSON.stringify(state,null,2),'application/json');
-$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>8e6)throw Error('Save exceeds 8 MB.');const next=migrate(JSON.parse(await file.text()));assertState(next);previous=state;state=next;clearNotice();persist();render();notice('Life restored from your save.');}catch(err){notice('Could not import this save: '+err.message);}e.target.value='';};
-$('newButton').onclick=()=>$('newDialog').showModal();
-function fillSpawn(p){spawnPreset=p;$('spawnName').value=p.name;$('spawnBiome').value=p.biome;}
-$('randomButton').onclick=()=>fillSpawn(PRESETS[Math.floor(Math.random()*PRESETS.length)]);
-$('spawnPresets').innerHTML=[0,3,4,5,6,7].map(i=>`<button type="button" data-preset="${i}">${esc(PRESETS[i].name.split(',')[0])}</button>`).join('');document.querySelectorAll('[data-preset]').forEach(x=>x.onclick=()=>fillSpawn(PRESETS[+x.dataset.preset]));
-$('newForm').onsubmit=e=>{e.preventDefault();if(busy)return;const name=$('spawnName').value.trim();if(!name)return;previous=state;const preset=spawnPreset?.name===name&&spawnPreset.biome===$('spawnBiome').value?spawnPreset:{name,biome:$('spawnBiome').value};state=createGame(preset);clearNotice();persist();view='story';render();$('content').scrollTop=0;$('newDialog').close();};
-$('reviewDay').onclick=()=>{$('recapDialog').close();view='story';renderContent();};$('continueDay').onclick=()=>{try{previous=state;state=continueDay(state);persist();$('recapDialog').close();render();scrollStory();}catch(e){notice(e.message);}};
-function providerInfo(){const p=$('provider').value;const info={offline:'Explicit offline mode: deterministic actions for testing mechanics. No AI requests. Use simple action words or the suggested actions.',openrouter:'The AI resolves and narrates each move in one request, including suggested actions. No purchase needed. Currently 50 requests/day and 20/minute; failed requests count. Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter</a>. Model availability can vary.',openference:'DeepSeek-V4.1-Flash-1017-Free uses streaming. Openference requires a plan or a $1 balance. Their current guide lists the promotion through Jan 31, 2027; terms can change. The separately listed uncensored model is paid and is not used. <a href="https://openference.com/free-ai-api" target="_blank" rel="noopener">Provider terms</a>.'};$('providerInfo').innerHTML=info[p];$('keyFields').hidden=p==='offline';$('testConnection').hidden=p==='offline';$('modelId').disabled=p!=='openrouter';if(p==='openference')$('modelId').value=PROVIDERS.openference.model;else $('modelId').value=config.model||'openrouter/free';$('connectionStatus').textContent='';}
-$('settingsButton').onclick=()=>{$('provider').value=config.provider;$('apiKey').value=config.key;providerInfo();$('settingsDialog').showModal();};$('provider').onchange=()=>{$('apiKey').value='';providerInfo();};
-function readConfig(){let c={provider:$('provider').value,key:$('apiKey').value.trim(),model:$('modelId').value.trim()||'openrouter/free'};if(c.provider!=='offline'&&!c.key)throw Error('Add a provider API key first.');if(c.provider==='openrouter'&&c.model!=='openrouter/free'&&!c.model.endsWith(':free'))throw Error('Choose openrouter/free or a catalog model ending in :free.');return c;}
-$('settingsForm').onsubmit=e=>{e.preventDefault();try{config=readConfig();saveNarratorPreference(localStorage,config);$('apiKey').value='';$('settingsDialog').close();render();notice(config.provider==='offline'?'Offline mode is active. No API calls will be made.':'AI game master connected. Every move will be resolved by the AI.');}catch(err){$('connectionStatus').textContent=err.message;}};
-$('testConnection').onclick=async()=>{const btn=$('testConnection');try{const c=readConfig();btn.disabled=true;$('connectionStatus').textContent='Testing a single free-model request…';const result=await completion(c,[{role:'user',content:'Reply only with JSON: {"connected":true}'}]);if(result.connected!==true)throw Error('Provider replied, but did not follow the JSON contract.');$('connectionStatus').textContent='Connection verified. Ready to tell your story.';}catch(e){$('connectionStatus').textContent=e.message;}finally{btn.disabled=false;}};
-render();if(config.provider!=='offline'&&!config.key)notice('Connect your AI narrator to continue. Your progress is preserved. Choose Offline explicitly in Narrator settings to play without AI.');if(state.pending)notice('An older turn is awaiting narration. Reconnect your AI to finish that scene, or continue with a new turn.',true);if(state.elapsed>=state.checkpoint&&state.needs.health>0)showRecap();
+function render(reset=true){
+  $('navigation').innerHTML=nav(view);
+  $('profile').innerHTML='<button data-view="Character"><span class="avatar">'+esc(s.player.name.slice(0,2).toUpperCase())+'</span><span><strong>'+esc(s.player.name)+'</strong><small>Age '+s.player.age+' · Day '+(s.dayCount+1)+'</small></span></button>';
+  $('status').innerHTML=status(s);
+  $('heading').innerHTML='<h1>'+view+'</h1><small>'+esc(saveLabel)+'</small>';
+  $('context').innerHTML=side(s,config);
+  $('content').innerHTML=view==='Settings'?settings(s,config,slots,available):page(view,s,period);
+  if(reset)$('content').scrollTop=0;
+  $('narrator').textContent=config.provider==='offline'?'Offline rules':PROVIDERS[config.provider]?.name||'Choose storyteller';
+  $('modeHelp').textContent=config.provider==='offline'?'Offline · use simple actions or management forms.':config.provider==='mock'?'Test mode · scripted responses.':ready()?'AI resolves your intention. Enter to send.':'Connect a storyteller or choose offline.';
+  if(view==='Settings')providerHelp(false);
+  if(view==='Journal')visible=25;
+  lock(busy);
+}
+function show(next){
+  if(!views.includes(next)||busy)return;
+  view=next;period='';render();
+  if(matchMedia('(max-width:950px)').matches)window.scrollTo(0,0);
+}
+async function persist(next){
+  if(db){
+    await db.save(next);
+    saveLabel='Saved locally · Turn '+next.turn;
+    slots=await db.list();
+  }else saveLabel='Memory only · Export to keep';
+}
+async function commit(resolve,{overview=false,undo=false}={}){
+  if(busy)return false;
+  notice();lock(true);
+  try{
+    const next=await resolve();
+    if(controller?.signal.aborted)throw Error('Cancelled.');
+    await persist(next);
+    previous=undo?null:s;s=next;
+    if(overview||s.needs.health===0)view='Overview';
+    if(overview)period='';
+    render(overview);
+    if(!db)notice('Browser storage unavailable. Export your save in Settings.');
+    else if(s.interruption)notice(s.interruption);
+    else if(!overview)notice(s.journal.at(-1).narrative);
+    return true;
+  }catch(e){notice(e.name==='AbortError'?'Cancelled. Your turn is unchanged.':e.message);return false}
+  finally{controller=null;lock(false)}
+}
+const meta=()=>({requestId:crypto.randomUUID(),revision:s.turn});
+async function attempt(r){
+  if(busy)return;
+  if(!ready()){notice('No server key for the selected storyteller. Your turn has not advanced.',true);return}
+  controller=new AbortController();
+  const ok=await commit(()=>resolveTurn(s,{...r,...meta(),continuous:true},config,{signal:controller.signal}),{overview:true});
+  if(ok){$('actionInput').value='';$('actionInput').focus({preventScroll:true});if(innerWidth<=950)window.scrollTo(0,0)}
+}
+function operate(op){
+  return commit(()=>manage(s,{...op,...meta()}));
+}
+function setConfig(c){
+  config={...c,proxy:true};saveNarratorPreference(localStorage,c);render();
+  notice(ready()?'Storyteller preference saved.':'Set the provider key in the local server environment and restart the server.');
+}
+function providerHelp(changed=true){
+  const f=$('providerForm'),key=f.elements.provider.value;
+  const info={
+    openrouter:'Use openrouter/free or a catalog model ending in :free. Free quotas vary and failed attempts count.',
+    openference:'DeepSeek V4.1 Flash promotion. Requires an eligible account with a plan or credit balance. Availability can expire.',
+    ollama:'Local inference only. Use the exact tag of an installed local Ollama model. The game does not download models.',
+    offline:'Explicit offline mode uses keywords and simulation rules. Free-form dialogue requires an AI storyteller.',
+    mock:'Deterministic test scenes for checking integration. No network requests.'
+  };
+  $('providerHelp').textContent=info[key];
+  $('modelField').hidden=!['openrouter','ollama'].includes(key);
+  $('testProvider').hidden=key==='offline';
+  if(changed)f.elements.model.value=PROVIDERS[key]?.model||'';
+}
+function readConfig(){
+  const f=$('providerForm'),provider=f.elements.provider.value;
+  const model=f.elements.model.value.trim()||PROVIDERS[provider]?.model||'';
+  if(provider==='openrouter'&&model!=='openrouter/free'&&!/^[\w.-]+\/[\w.-]+:free$/.test(model))throw Error('Select openrouter/free or a free catalog model.');
+  return {provider,model,proxy:true};
+}
+function download(filename,data,type='application/json'){
+  const url=URL.createObjectURL(new Blob([data],{type}));
+  const a=document.createElement('a');a.href=url;a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function exportLedger(){
+  const cols=['date','time','from','to','label','counter','currency','value','balance','entity','id'];
+  const cell=value=>'"'+String(value).replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"';
+  const lines=s.ledger.map(tx=>cols.map(k=>cell(tx[k])).join(','));
+  download('ledger.csv',['Date,Elapsed minutes,Source,Destination,Description,Category,Currency,Amount minor units,Cash USD cents,Entity,ID',...lines].join('\r\n'),'text/csv');
+}
+async function saveSlot(key){
+  if(!db)throw Error('Local storage is unavailable. Export to a file.');
+  if(slots.has(key)&&!confirm('Replace the manual save in '+key+'?'))return;
+  lock(true);
+  try{await db.save(s,key);slots=await db.list();render(false);notice('Saved in '+key+'.')}
+  finally{lock(false)}
+}
+let rolled;
+function roll(){
+  const mode=$('scenario').value;
+  if(mode==='custom'){$('place').focus();return}
+  rolled=randomPlace(mode,$('country').value);
+  $('place').value=rolled.name;$('biome').value=rolled.biome;
+}
+$('country').innerHTML='<option value="">Random country</option>'+countries.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(c=>'<option value="'+esc(c.code)+'">'+esc(c.name)+'</option>').join('');
+$('biome').innerHTML=Object.entries(BIOMES).map(([k,x])=>'<option value="'+k+'">'+x.label+'</option>').join('');
+$('scenario').onchange=$('country').onchange=roll;
+$('randomize').onclick=()=>{if($('scenario').value==='custom')$('scenario').value='any';roll()};
+$('place').oninput=$('biome').onchange=()=>{$('scenario').value='custom';rolled=null};
+$('newForm').onsubmit=async e=>{
+  e.preventDefault();
+  const f=Object.fromEntries(new FormData(e.target));
+  const birthday=new Date('2024-'+f.birthday+'T00:00Z');
+  if(!Number.isFinite(+birthday)||birthday.toISOString().slice(5,10)!==f.birthday||!f.name.trim()||!f.place.trim()){
+    $('startError').textContent='Check name, place and birthday.';return;
+  }
+  const loc=rolled?.name===f.place?rolled:{name:f.place,biome:f.biome,code:$('country').value};
+  const player={...f,name:f.name.trim(),age:Number(f.age),cash:cents(f.cash),seed:crypto.getRandomValues(new Uint32Array(1))[0]};
+  if(await commit(()=>createGame(loc,player),{overview:true})){
+    $('newLife').close();
+    if(!ready())notice('Choose how to resolve your first action.',true);
+  }else $('startError').textContent=$('notice').textContent;
+};
+$('actionForm').onsubmit=e=>{e.preventDefault();const text=$('actionInput').value.trim();if(text)attempt({text})};
+$('actionInput').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('actionForm').requestSubmit()}};
+$('importFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  await commit(async()=>{if(file.size>100e6)throw Error('This save exceeds 100 MB.');return unpack(await file.text())},{overview:true});
+  e.target.value='';
+};
+document.addEventListener('submit',e=>{
+  const f=e.target;
+  if(f.id==='providerForm'){e.preventDefault();try{setConfig(readConfig())}catch(err){notice(err.message)}return}
+  if(!f.dataset.command)return;
+  e.preventDefault();
+  const op=JSON.parse(f.dataset.command);
+  for(const [k,v] of new FormData(f)){
+    const field=f.elements.namedItem(k);
+    op[k]=field.hasAttribute('data-usd')?cents(v):field.type==='number'?Number(v):v;
+  }
+  if(op.days)op.minutes=op.days*1440;
+  if(op.until){
+    const [h,m]=op.until.split(':').map(Number);
+    op.minutes=(h*60+m-(390+s.elapsed)%1440+1440)%1440||1440;
+  }
+  operate(op);
+});
+document.addEventListener('change',e=>{
+  if(e.target.name==='provider')providerHelp();
+  if(e.target.name==='period'){period=e.target.value;render(false)}
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='search')$('events').innerHTML=journal(s,e.target.value,visible=25);
+});
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('a,button');if(!el)return;
+  if(el.id==='cancel'){controller?.abort();return}
+  if(busy)return;
+  const d=el.dataset;
+  try{
+    if(d.view){e.preventDefault();show(d.view);return}
+    if(d.intent){await attempt(JSON.parse(d.intent));return}
+    if(d.op){await operate(JSON.parse(d.op));return}
+    if(d.save){await saveSlot(d.save);return}
+    if(d.load){await commit(()=>unpack(slots.get(d.load)),{overview:true});return}
+    switch(el.id){
+      case 'newButton':roll();$('startError').textContent='';$('newLife').showModal();break;
+      case 'undo':if(previous)await commit(()=>previous,{overview:true,undo:true});break;
+      case 'more':$('events').innerHTML=journal(s,$('search').value,visible+=25);break;
+      case 'offline':setConfig({provider:'offline',model:''});show('Overview');break;
+      case 'export':download('elsewhere-'+s.dayCount+'-save.json',JSON.stringify(pack(s)));break;
+      case 'import':$('importFile').click();break;
+      case 'csv':exportLedger();break;
+      case 'testProvider':{
+        const c=readConfig();controller=new AbortController();lock(true);notice('Testing a single request…');
+        try{
+          const result=await completion(c,[{role:'user',content:'Return only JSON {"connected":true}'}],{signal:controller.signal});
+          notice(result.connected?'Connection verified. Save the narrator to use it.':'The model returned an unexpected response.');
+        }finally{controller=null;lock(false)}
+      }
+    }
+  }catch(error){notice(error.message)}
+});
+async function boot(){
+  lock(true);
+  let bootIssue='';
+  try{
+    db=await openSaves();
+    const restored=await db.boot(localStorage);
+    s=restored.state;
+    if(restored.errors.length)bootIssue=s?'Recovered a previous valid save. Check Settings.':'Could not read the existing life. Damaged data is retained.';
+    slots=await db.list();
+    if(restored.slot==='auto'&&slots.has('recovery'))try{previous=unpack(slots.get('recovery'))}catch{}
+  }catch{db=null;bootIssue='Local saving unavailable. Export your life from Settings.'}
+  try{available=await (await fetch('/api/status')).json()}catch{}
+  if(!s)s=createGame(randomPlace(),{seed:crypto.getRandomValues(new Uint32Array(1))[0]});
+  if(s.elapsed===s.checkpoint)s=continueDay(s);
+  try{if(!slots.get('auto')||bootIssue)await persist(s);else saveLabel='Saved locally · Turn '+s.turn}
+  catch(err){bootIssue=err.message}
+  render();lock(false);
+  if(bootIssue)notice(bootIssue);
+  else if(!ready())notice('Choose a storyteller for free-form actions, or play with offline rules.',true);
+}
+boot().catch(err=>notice(err.message));

@@ -1,30 +1,61 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111610"><title>Elsewhere — A Life, Unwritten</title><link rel="stylesheet" href="style.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#142a30">
+  <title>Elsewhere · Life simulation</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 <body>
-<header class="topbar"><a href="#" class="brand" aria-label="Elsewhere home">elsewhere<span class="brand-star">✳</span></a><span class="tagline">A LIFE, UNWRITTEN</span><div class="top-actions"><span id="saveStatus" class="saved">Saved on this device</span><button id="settingsButton" class="quiet"><span class="gear">⚙</span> Narrator</button><button id="newButton" class="quiet">New life</button></div></header>
-<div class="daybar"><div><span class="eyebrow" id="dayNumber">DAY 01</span><span class="day-sep">/</span><span id="dayPhrase">Nothing to your name. Everything ahead.</span></div><div class="clock"><span class="sun">☼</span><strong id="clock">06:30</strong><span id="timeLeft">24h remaining</span></div></div>
-<main class="game-layout">
-<aside class="left-column">
- <section class="panel location-panel"><div class="section-label">YOUR CORNER OF THE WORLD <span>⌖</span></div><h1 id="locationName">Valparaíso, Chile</h1><p id="landmark" class="muted"></p><div class="map" id="map" aria-label="Illustrated local terrain"></div><div class="map-caption"><span id="coords"></span><span id="biomeTag"></span></div><div class="weather" id="weather"></div><div class="place-status" id="placeStatus"></div></section>
- <section class="panel"><div class="section-label">KEEP YOURSELF GOING <span id="healthWord">HOLDING UP</span></div><div id="needs" class="needs"></div><div class="shelter" id="shelterStatus"></div></section>
- <section class="panel pocket"><div class="section-label">IN YOUR POCKET <span>USD · GAME UNITS</span></div><div class="cash" id="cash">$8.00</div><div class="cash-change" id="cashChange"></div><div class="cash-chart" id="cashChart" aria-label="Cash balance over time"></div><div class="financial-row"><span>Debt</span><strong id="debt"></strong></div><div class="financial-row"><span>Net worth <small>cash + assets − debt</small></span><strong id="netWorth"></strong></div></section>
- <button id="exportButton" class="text-button">Export save</button><button id="importButton" class="text-button">Import save</button><input type="file" id="importFile" accept="application/json,.json" hidden>
-</aside>
-<section class="main-column">
- <nav class="tabs" aria-label="Game views"><button class="tab active" data-view="story">Journal <span id="journalCount"></span></button><button class="tab" data-view="ledger">Ledger</button><button class="tab" data-view="ventures">Ventures</button><button class="tab" data-view="people">People</button><button class="tab" data-view="inventory">Inventory</button></nav>
- <div class="view-header"><div><span class="eyebrow" id="viewEyebrow">THE STORY SO FAR</span><h2 id="viewTitle">Every life starts somewhere.</h2></div><span class="mode-badge" id="modeBadge">Offline storyteller</span></div>
- <div id="notice" role="status" class="notice" hidden></div>
- <div id="content" class="content"></div>
- <section class="composer"><div class="composer-heading"><label for="actionInput">What do you do?</label><span id="requestStatus">THE NEXT MOVE IS YOURS</span></div><form id="actionForm"><textarea id="actionInput" maxlength="1000" rows="2" placeholder="I walk toward the market and ask if anyone needs a hand…"></textarea><button id="submitAction" class="primary" type="submit">Make your move <span>↵</span></button></form><div class="composer-footer"><span id="composerHelp">Free-form interpretation needs an AI connection.</span><button id="undoButton">Undo last turn</button><button id="cancelButton" hidden>Cancel request</button></div></section>
-</section>
-<aside class="right-column"><section class="panel opportunities"><div class="section-label">A FEW POSSIBILITIES <span>✳</span></div><p class="muted intro">No quest markers. Just a world that keeps moving.</p><div id="opportunities"></div><button id="businessButton" class="outline">Start a business</button></section>
- <section class="panel"><div class="section-label">LOCAL ECONOMY</div><p class="muted economy-note">Fictional prices, for this simulation.</p><div id="economy"></div></section>
- <section class="panel"><div class="section-label">YOUR FOOTPRINT</div><div class="reputation"><span id="repValue">0</span><div><strong id="repLabel">A stranger</strong><p class="muted">Reputation is built in small moments.</p></div></div><div id="memoryPreview" class="memory-preview"></div></section>
- <div class="margin-note"><span>“</span>You don’t need a master plan.<br>Just a next move.</div>
-</aside></main>
-<footer class="site-footer"><span>ELSEWHERE <span class="footer-dot">/</span> ONE-DAY SANDBOX · EARLY PROTOTYPE</span><span>Auto-saved locally · Your story stays yours.</span></footer>
-<dialog id="settingsDialog"><form method="dialog" class="dialog-top"><span class="eyebrow">THE VOICE OF YOUR WORLD</span><button aria-label="Close narrator settings">×</button></form><h2>Give your world a storyteller.</h2><p class="muted">The AI decides what happens and brings the scene to life. Validated changes update your stats, finances, and world together.</p><form id="settingsForm"><label for="provider">Narrator provider</label><select id="provider"><option value="openrouter">OpenRouter · no-purchase free tier</option><option value="openference">DeepSeek V4.1 · Openference promotion</option><option value="offline">Offline · preset simulation</option></select><div id="providerInfo" class="info-box"></div><div id="keyFields"><label for="apiKey">Your API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your key here"><p class="field-note">Kept only in this tab’s memory. Never included in saves. Sent directly to your chosen provider with game context. Re-enter after reloading.</p><label for="modelId">Free model ID</label><input id="modelId" placeholder="openrouter/free"><p class="field-note">Free routes only. No paid fallback.</p></div><div id="connectionStatus" role="status"></div><div class="dialog-actions"><button id="testConnection" class="outline" type="button">Test connection</button><button class="primary" type="submit">Use this narrator</button></div></form></dialog>
-<dialog id="newDialog"><form method="dialog" class="dialog-top"><span class="eyebrow">SOMEWHERE ON EARTH</span><button aria-label="Close new life">×</button></form><h2>A different beginning.</h2><p class="muted">A city, a desert, a clearing in the jungle. Pick any place you can name. This replaces your current life; export it first if you want to keep it.</p><form id="newForm"><label for="spawnName">Where do you wake up?</label><input id="spawnName" required maxlength="120" value="Valparaíso, Chile"><div class="form-two"><div><label for="spawnBiome">Environment</label><select id="spawnBiome"><option value="city">City</option><option value="town">Small settlement</option><option value="jungle">Rainforest</option><option value="desert">Desert</option><option value="arctic">Arctic</option><option value="island">Remote island</option><option value="wilderness">Wilderness</option></select></div><button id="randomButton" type="button" class="outline">Surprise me</button></div><p class="field-note">Choose the environment to match your place. Geography and prices are fictional approximations; this prototype does not use live map data.</p><div id="spawnPresets" class="preset-list"></div><button class="primary full" type="submit">Wake up somewhere new</button></form></dialog>
-<dialog id="businessDialog"><form method="dialog" class="dialog-top"><span class="eyebrow">BUILD SOMETHING OF YOUR OWN</span><button aria-label="Close business setup">×</button></form><h2>Small beginnings. Real possibility.</h2><p id="businessTerms" class="muted"></p><form id="businessForm"><label for="businessName">Business name</label><input id="businessName" required maxlength="60" placeholder="e.g. Harbor Hand Repairs"><label for="businessKind">Type of venture</label><input id="businessKind" list="businessTypes" required maxlength="80" value="Repair service" placeholder="Describe your business idea"><datalist id="businessTypes"><option value="Repair service"><option value="Food stall"><option value="Delivery service"><option value="Trading stand"></datalist><p class="field-note">Pitch a business to the AI or describe your idea in the action box. Offline mode supports the four preset types.</p><button class="primary full" type="submit">Try to start this business</button></form></dialog>
-<dialog id="recapDialog"><span class="eyebrow">ANOTHER DAY, A LITTLE MORE LIFE</span><h2 id="recapTitle">You made it through day one.</h2><div id="recapBody"></div><div class="dialog-actions"><button id="reviewDay" class="outline">Review my day</button><button id="continueDay" class="primary">Keep living</button></div></dialog>
-<script type="module" src="app.js"></script></body></html>
+  <a class="skip" href="#actionInput">Skip to action</a>
+  <aside id="rail">
+    <a href="#overview" class="brand" data-view="Overview"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 0 24 15 40 20 24 24 20 40 15 24 0 20 15 15Z" fill="currentColor"/><circle cx="20" cy="20" r="4" fill="#142a30"/></svg>elsewhere</a>
+    <nav id="navigation" aria-label="Game sections"></nav>
+    <div id="profile"></div>
+  </aside>
+  <div id="desk">
+    <header id="status"></header>
+    <div id="notice" hidden role="status"></div>
+    <main>
+      <div id="primary">
+        <div id="heading"></div>
+        <div id="content"></div>
+        <section class="composer">
+          <div class="row"><label for="actionInput">What do you do?</label><button data-view="Settings" class="link" id="narrator"></button></div>
+          <form id="actionForm">
+            <textarea rows="2" maxlength="1000" id="actionInput" required placeholder="I look for someone who might need a hand at the market…"></textarea>
+            <button class="primary" id="submitAction">Make your move <span>↵</span></button>
+          </form>
+          <div class="row small"><span id="modeHelp"></span><button class="link" id="cancel" hidden>Cancel request</button><button class="link" id="undo">Undo last turn</button></div>
+        </section>
+      </div>
+      <aside id="context"></aside>
+    </main>
+  </div>
+  <dialog id="newLife"><form method="dialog" class="row"><h2>New life</h2><button aria-label="Close">×</button></form>
+    <p>Set your starting circumstances. The current autosave will move to recovery. Use a manual slot to keep it longer.</p>
+    <form id="newForm">
+      <div class="fields">
+        <label>Scenario<select id="scenario"><option value="any">Surprise me</option><option value="urban">Random city</option><option value="rural">Rural settlement</option><option value="wilderness">Wilderness</option><option value="custom">Custom place</option></select></label>
+        <label>Country or territory<select id="country"></select></label>
+      </div>
+      <div class="fields" id="placeFields"><label>Starting place<input name="place" id="place" required maxlength="100"></label><label>Environment<select name="biome" id="biome"></select></label></div>
+      <button type="button" id="randomize">Roll location</button>
+      <p class="small">Country data from GeoNames. Local details and all prices are simulated.</p>
+      <div class="fields">
+        <label>Your name<input name="name" value="Alex Vale" required maxlength="50"></label>
+        <label>Starting cash · USD<input name="cash" type="number" step="0.01" min="0" max="100000000" value="8" required></label>
+        <label>Age<input type="number" name="age" min="18" max="100" value="24" required></label>
+        <label>Birthday · month and day<input name="birthday" value="03-14" pattern="[0-1][0-9]-[0-3][0-9]" required></label>
+        <label>Nationality<input name="nationality" maxlength="50"></label><label>Background<input name="background" maxlength="100" placeholder="Starting over"></label>
+        <label>Traits<input name="traits" maxlength="90" placeholder="Curious, patient…"></label><label>Education<input name="education" maxlength="80"></label>
+        <label>Preferences<input name="preferences" maxlength="90"></label>
+      </div>
+      <div class="row"><span id="startError" role="alert"></span><button class="primary">Begin this life</button></div>
+    </form>
+  </dialog>
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
