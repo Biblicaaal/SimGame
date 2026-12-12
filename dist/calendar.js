@@ -60,7 +60,7 @@ export function produce(s,b,auto=false){
   check(auto||b.placeId===s.placeId,'Travel to your business first.');
   const local=s.places.find(x=>x.id===b.placeId),e=local.economy;
   const workers=b.employees.filter(x=>x.active);
-  const capacity=Math.min(b.capacity,(workers.length+(auto?0:1))*5);
+  const capacity=Math.min(b.capacity,(auto?workers.length:1)*5);
   check(capacity>0,'Hire an employee before delegating.');
   if(auto){
     const payroll=workers.reduce((n,x)=>n+x.salary,0);
@@ -157,7 +157,14 @@ function dayEnd(s,automate){
     }
   }
   for(const b of s.businesses.filter(x=>x.delegated&&!x.closed)){
-    try{produce(s,b,true)}
+    try{
+      produce(s,b,true);
+      if(b.distribute&&d%7===0){
+        const reserve=b.employees.filter(x=>x.active).reduce((n,x)=>n+x.salary,0)+b.unitCost*b.capacity*2;
+        const draw=s.accounts[b.account]-reserve*3;
+        if(draw>0)post(s,b.account,'cash',draw,b.name+' · weekly owner draw','Transfer',b.id);
+      }
+    }
     catch(error){b.delegated=false;s.standing.employees=bound(s.standing.employees-5);notify(s,b.name+' paused. '+error.message,true)}
   }
   if(automate&&s.routine.social&&d%7===0){
@@ -188,9 +195,10 @@ export function advance(s,minutes,automate=false,activity='wait'){
   const start=s.elapsed,goal=start+minutes;
   while(s.elapsed<goal&&s.needs.health>0){
     const slice=Math.min(goal-s.elapsed,s.checkpoint-s.elapsed);
-    const routine=automate&&slice>=720&&s.routine.care;
+    const routine=automate&&slice>=720&&s.routine.care&&s.lastCareDay!==s.dayCount;
     if(routine){
       if(!household(s))break;
+      s.lastCareDay=s.dayCount;
       if(s.routine.work&&s.dayCount%7<5){
         let available=Math.min(slice,600);
         for(const job of s.jobs.filter(x=>x.status==='employed'&&x.placeId===s.placeId&&x.lastShift!==s.dayCount)){
