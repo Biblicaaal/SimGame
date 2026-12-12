@@ -51,11 +51,13 @@ export function createServer(env = process.env, fetcher = fetch) {
         if (
           !['openrouter', 'openference', 'ollama'].includes(provider) ||
           !Array.isArray(messages) ||
-          messages.length < 1 ||
-          messages.length > 2 ||
+          ![1, 2, 4].includes(messages.length) ||
           messages.some(
-            (m) =>
-              !['user', 'system'].includes(m.role) ||
+            (m, i) =>
+              !m ||
+              (messages.length === 4
+                ? m.role !== ['system', 'user', 'assistant', 'user'][i]
+                : !['user', 'system'].includes(m.role)) ||
               typeof m.content !== 'string' ||
               Object.keys(m).length !== 2,
           )

@@ -131,22 +131,18 @@ try {
     }
   }
   await view('Settings');
-  await page
-    .locator('#importFile')
-    .setInputFiles({
-      name: 'broken.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from('{"version":77}'),
-    });
+  await page.locator('#importFile').setInputFiles({
+    name: 'broken.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"version":77}'),
+  });
   await page.locator('#notice').filter({ hasText: 'Invalid save' }).waitFor();
   assert.deepEqual(await exportGame(), after);
-  await page
-    .locator('#importFile')
-    .setInputFiles({
-      name: 'valid.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(pack(game))),
-    });
+  await page.locator('#importFile').setInputFiles({
+    name: 'valid.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(pack(game))),
+  });
   await page.locator('#heading h1').filter({ hasText: 'Overview' }).waitFor();
   assert.deepEqual(await exportGame(), game);
   const other = await ctx.newPage();
@@ -180,6 +176,54 @@ try {
   await page.locator('#notice').filter({ hasText: 'Cancelled' }).waitFor();
   assert.deepEqual(await exportGame(), updated);
   console.log('JSON import, corrupt import, stale tab and cancelled narrator verified.');
+  await page.unroute('**/api/narrate');
+  const received = [];
+  const intro = {
+    title: 'The latch',
+    minutes: 1,
+    narrative: 'Jo points to the porch gate.',
+    dialogue: [
+      { speaker: 'Jo', text: 'The latch is coming loose.' },
+      { speaker: 'Ada Rivera', text: 'I promise to repair that.' },
+    ],
+  };
+  const answer = {
+    title: 'The toolbox',
+    minutes: 1,
+    narrative: 'Jo taps the lid of the toolbox.',
+    dialogue: [{ speaker: 'Jo', text: 'Yes, the hammer is inside.' }],
+  };
+  const drafts = [intro, { ...intro, title: 'The loose latch' }, answer, answer, answer];
+  await page.route('**/api/narrate', (route) => {
+    received.push(route.request().postDataJSON().messages.at(-1).content);
+    return route.fulfill({ json: { outcome: drafts.shift() } });
+  });
+  const ask = async (input) => {
+    await page.locator('#actionInput').fill(input);
+    await page.locator('#actionInput').press('Enter');
+  };
+  const question = "*I look at Jo* ''What do you need?''",
+    follow = "''Do you have a hammer?''",
+    last = 'Inspect the fence.';
+  await view('Overview');
+  await ask(question);
+  await page.getByText('The latch', { exact: true }).first().waitFor();
+  assert.equal(await page.locator('.scene .intention').first().textContent(), question);
+  assert.equal(await page.getByText('I promise to repair that.', { exact: false }).count(), 0);
+  await ask(follow);
+  await page.getByText('The toolbox', { exact: true }).first().waitFor();
+  assert.equal(await page.locator('.scene .intention').first().textContent(), follow);
+  assert.match(await page.locator('.scene .speech').first().textContent(), /Jo.*hammer/);
+  await ask(last);
+  await page.locator('#notice').filter({ hasText: 'repeated a recent scene' }).waitFor();
+  assert.equal(await page.locator('#actionInput').inputValue(), last);
+  assert.deepEqual(received, [question, follow, follow, last, last]);
+  const saved = await exportGame();
+  assert.equal(saved.turn, updated.turn + 2);
+  assert.equal(saved.cash, updated.cash);
+  assert.deepEqual(saved.journal.at(-2).dialogue, [intro.dialogue[0]]);
+  assert.equal(saved.journal.at(-1).action, follow);
+  console.log('Verified exact input, NPC-only replies, correction, preserved draft and single commits.');
   assert.deepEqual(errors, []);
   console.log('All sections, manual restore, mock turn and responsive width checks passed');
 } catch (e) {

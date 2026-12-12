@@ -5,7 +5,7 @@ import { resolveTurn } from '../dist/turn.js';
 import { createGame } from '../dist/engine.js';
 const result = {
   title: 'At the gate',
-  narrative: 'You ask the keeper about work.',
+  narrative: 'The keeper opens the apprentice register.',
   operation: { type: 'apply', role: 'Clock restorer' },
 };
 test('mock narrator exercises the real operation path', async () => {
@@ -45,6 +45,16 @@ test('F • server keeps key private, validates origin, resolves unusual jobs an
     resolveTurn(state, { text: 'Attempt' }, { ...config, model: 'paid' }, { fetcher }),
     /Only free/,
   );
+  const invalid = await fetch(origin + '/api/narrate', {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      provider: 'openrouter',
+      model: 'openrouter/free',
+      messages: ['system', 'user', 'system', 'user'].map((role) => ({ role, content: 'placeholder' })),
+    }),
+  });
+  assert.equal(invalid.status, 400);
   assert.equal(calls, 1);
 });
 test('AI operations cannot smuggle payments or mix direct edits and a contract', async () => {

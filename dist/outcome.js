@@ -1,3 +1,4 @@
+import { checkInquiry, checkVoice, npcDialogue, safeSuggestion } from './story.js';
 import { manage } from './commands.js';
 import { guard, finish, wellness, practice, setupFirm, person as enrich } from './life.js';
 import { check, transact } from './accounts.js';
@@ -72,6 +73,17 @@ export function applyAIOutcome(original, request, outcome) {
     const rows = list(outcome[key], key);
     check(new Set(rows.map((x) => id(x.id))).size === rows.length, 'Duplicate ' + key + ' changes.');
   }
+  const dialogue = npcDialogue(
+    original,
+    list(outcome.dialogue, 'dialogue', outcome.operation ? 6 : 8).map((line) => {
+      if (typeof line?.speaker !== 'string' || typeof line.text !== 'string')
+        throw Error('AI outcome contains invalid dialogue.');
+      return { speaker: text(line.speaker, 60), text: text(line.text, outcome.operation ? 600 : 1500) };
+    }),
+  );
+  const scene = { ...outcome, dialogue };
+  checkVoice(original, scene);
+  checkInquiry(original, request, scene);
   if (outcome.operation) {
     check(
       Object.keys(outcome).every((k) => ['title', 'narrative', 'dialogue', 'operation'].includes(k)),
@@ -109,10 +121,7 @@ export function applyAIOutcome(original, request, outcome) {
         action: text(request.text, 1000),
         intro: text(outcome.narrative, 1500),
         title: text(outcome.title, 100),
-        dialogue: list(outcome.dialogue, 'dialogue', 6).map((x) => ({
-          speaker: text(x.speaker, 60),
-          text: text(x.text, 600),
-        })),
+        dialogue,
       },
     );
   }
@@ -446,20 +455,18 @@ export function applyAIOutcome(original, request, outcome) {
     (needs.energy ?? 0) <= Math.max(10, minutes * 0.6) && (needs.health ?? 0) <= Math.max(5, minutes * 0.3),
     'Recovery takes time.',
   );
-  const dialogue = list(outcome.dialogue, 'dialogue', 8).map((line) => {
-    if (typeof line?.speaker !== 'string' || typeof line.text !== 'string')
-      throw Error('AI outcome contains invalid dialogue.');
-    return { speaker: text(line.speaker, 60), text: text(line.text, 1500) };
-  });
   for (const fact of list(outcome.memories, 'memories', 8)) {
     if (typeof fact !== 'string') throw Error('AI memory must be text.');
     if (fact.trim()) s.memories.push({ turn: s.turn, kind: 'world', fact: text(fact, 600) });
   }
-  s.suggestions = list(outcome.suggestions, 'suggestions', 5).map((entry) => {
-    if (typeof entry?.text !== 'string' || !entry.text.trim())
-      throw Error('AI suggestions must contain an action.');
-    return { text: text(entry.text, 500), label: text(entry.label || entry.text, 70) };
-  });
+  s.suggestions = list(outcome.suggestions, 'suggestions', 5)
+    .map((entry) => {
+      if (typeof entry?.text !== 'string' || !entry.text.trim())
+        throw Error('AI suggestions must contain an action.');
+      const label = text(entry.label || entry.text, 70).trim();
+      return { text: label, label };
+    })
+    .filter((entry) => safeSuggestion(entry.label));
   wellness(s, minutes, sleeping ? 'sleep' : outcome.activity);
   if (outcome.skill) practice(s, text(outcome.skill, 80), minutes / 60);
   tick(s, minutes, request.continuous);

@@ -127,7 +127,13 @@ async function attempt(r) {
   }
   controller = new AbortController();
   const ok = await commit(
-    () => resolveTurn(s, { ...r, ...meta(), continuous: true }, config, { signal: controller.signal }),
+    () =>
+      resolveTurn(s, { ...r, ...meta(), continuous: true }, config, {
+        signal: controller.signal,
+        onCorrection: () => {
+          $('submitAction').textContent = 'Retrying scene…';
+        },
+      }),
     { overview: true },
   );
   if (ok) {

@@ -1,3 +1,4 @@
+import { StoryIssue, checkRepetition } from './story.js';
 import { guard } from './life.js';
 import { applyAction, parseAction, ACTIONS } from './engine.js';
 import { resolveAction } from './ai.js';
@@ -20,16 +21,28 @@ export async function resolveTurn(state, request, config, options = {}) {
       request.text ||
       `${ACTIONS[request.type]?.label || 'Try something'}${request.name ? `: ${request.name} (${request.kind || 'business'})` : ''}`,
   };
-  let tokens = 0;
-  const outcome = await resolveAction(state, attempt, config, {
-    ...options,
-    onUsage: (n) => {
-      tokens = n;
-    },
-  });
-  if (options.signal?.aborted) throw Error('Action cancelled.');
-  const next = applyAIOutcome(state, attempt, outcome);
-  next.usage.requests++;
-  next.usage.tokens += Number.isSafeInteger(tokens) && tokens > 0 ? tokens : 0;
-  return next;
+  let tokens = 0,
+    correction;
+  for (let pass = 1; pass <= 2; pass++) {
+    const outcome = await resolveAction(state, attempt, config, {
+      ...options,
+      correction,
+      onUsage: (n) => {
+        if (Number.isSafeInteger(n) && n > 0) tokens += n;
+      },
+    });
+    if (options.signal?.aborted) throw Error('Action cancelled.');
+    try {
+      const next = applyAIOutcome(state, attempt, outcome);
+      checkRepetition(state, next.journal.at(-1));
+      next.usage.requests += pass;
+      next.usage.tokens += tokens;
+      return next;
+    } catch (error) {
+      // Only retry a content problem. No invalid draft reaches the save or the model's history.
+      if (!(error instanceof StoryIssue) || pass === 2) throw error;
+      correction = error.correction;
+      options.onCorrection?.();
+    }
+  }
 }

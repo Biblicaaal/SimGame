@@ -3,6 +3,7 @@ import { here, prices, hash } from './places.js';
 import { dateAt, worth, breakdown, report, DAY } from './accounts.js';
 import { propertyPrice, basePay } from './commands.js';
 import { PROVIDERS } from './ai.js';
+import { npcDialogue, safeSuggestion } from './story.js';
 export const esc = (x) =>
   String(x ?? '').replace(
     /[&<>"']/g,
@@ -222,9 +223,10 @@ function landscape(s) {
 export function side(s, config) {
   const p = here(s),
     b = prices(s);
+  const suggestions = s.suggestions?.filter((x) => safeSuggestion(x.label));
   const choices =
-    config.provider !== 'offline' && s.suggestions?.length
-      ? s.suggestions.map((x) => [x.label, undefined, x.text])
+    config.provider !== 'offline' && suggestions?.length
+      ? suggestions.map((x) => [x.label, undefined, x.label])
       : s.market
         ? [
             ['Meet a local', 'talk'],
@@ -299,7 +301,7 @@ export function side(s, config) {
     )
   );
 }
-function scene(e) {
+function scene(s, e) {
   return (
     '<article class="scene"><div class="scene-top"><span>' +
     esc(e.source) +
@@ -314,7 +316,7 @@ function scene(e) {
     '</h2><p>' +
     esc(e.narrative) +
     '</p>' +
-    e.dialogue
+    npcDialogue(s, e.dialogue)
       .map((d) => '<div class="speech"><strong>' + esc(d.speaker) + '</strong>“' + esc(d.text) + '”</div>')
       .join('') +
     '<div class="effects">' +
@@ -325,15 +327,17 @@ function scene(e) {
 export function journal(s, query = '', limit = 25) {
   const events = s.journal
     .filter((e) =>
-      [e.action, e.title, e.narrative, ...e.dialogue.map((d) => d.text)]
+      [e.action, e.title, e.narrative, ...npcDialogue(s, e.dialogue).map((d) => d.text)]
         .join(' ')
         .toLowerCase()
         .includes(query.toLowerCase()),
     )
     .reverse();
   return (
-    events.slice(0, limit).map(scene).join('') +
-      (events.length > limit ? '<button id="more">Show older entries</button>' : '') ||
+    events
+      .slice(0, limit)
+      .map((e) => scene(s, e))
+      .join('') + (events.length > limit ? '<button id="more">Show older entries</button>' : '') ||
     empty('No matching entries.')
   );
 }
@@ -375,7 +379,7 @@ function people(s) {
             ) +
             (local
               ? actions(
-                  intent('Talk', 'talk', 'I talk with ' + p.name + '.', { personId: id }),
+                  intent('Talk', 'talk', 'Talk with ' + p.name + '.', { personId: id }),
                   button('Spend time', 'visit', { id }),
                   button('Ask for $30', 'loan', { personId: id, amount: 3000 }),
                 ) +
@@ -807,7 +811,7 @@ export function settings(s, c, slots, available) {
     block(
       'Storyteller',
       note(
-        'Online play sends your intention and relevant fictional records to the selected model. The engine checks proposed changes before saving. Management forms run locally.',
+        'Online play sends your intention and relevant fictional records to the selected model. The game checks each scene before saving and can request one correction. Management forms run locally.',
       ) +
         '<form id="providerForm" class="fields">' +
         select('Mode', 'provider', providers, c.provider) +
@@ -817,7 +821,7 @@ export function settings(s, c, slots, available) {
         actions('<button id="testProvider">Test selected provider</button>') +
         note(
           s.usage.requests +
-            ' resolved model turns · ' +
+            ' model requests for saved turns · ' +
             s.usage.tokens +
             ' reported tokens. Some models omit usage.',
         ) +
@@ -882,7 +886,7 @@ export function page(view, s, period) {
                 ),
             )
           : '') +
-        scene(s.journal.at(-1)) +
+        scene(s, s.journal.at(-1)) +
         block(
           'Around you',
           note(
@@ -915,7 +919,7 @@ export function page(view, s, period) {
               go('Calendar', 'Plan ahead'),
             ),
         ) +
-        (s.journal.length > 1 ? details('Previous moment', scene(s.journal.at(-2))) : '')
+        (s.journal.length > 1 ? details('Previous moment', scene(s, s.journal.at(-2))) : '')
       );
     case 'Character':
       return (
@@ -1042,7 +1046,7 @@ export function page(view, s, period) {
             intent(
               i.id === 'salvage' ? 'Sell' : 'Use',
               { ration: 'eat', bottle: 'drink', salvage: 'sell' }[i.id] || 'custom',
-              'I try to ' + (i.id === 'salvage' ? 'sell' : 'use') + ' my ' + i.name + '.',
+              (i.id === 'salvage' ? 'Sell ' : 'Use ') + i.name + '.',
               { itemId: i.id },
             ),
           ]),

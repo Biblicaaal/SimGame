@@ -1,4 +1,5 @@
 import { BIOMES, PRESETS, prices, here } from './places.js';
+import { checkVoice, npcDialogue } from './story.js';
 import { transact, check, dateAt, worth } from './accounts.js';
 import { guard, initialize, validateLife, finish, wellness, practice, person as enrich } from './life.js';
 import { borrow, repay, closeDay } from './calendar.js';
@@ -672,13 +673,18 @@ export function context(s, attempt = '') {
     loans: s.loans.filter((x) => x.balance),
     summary: s.summaries.slice(-3),
     worldFacts: s.memories.filter((x) => x.kind === 'world').slice(-15),
-    recentEvents: s.journal
-      .slice(-6)
-      .map((x) => ({
-        action: x.action,
-        outcome: x.narrative.slice(0, 700),
-        dialogue: x.dialogue.slice(-2),
-      })),
+    // Keep continuity without handing the narrator whole paragraphs to repeat.
+    recentEvents: s.journal.slice(-6).map((e) => ({
+      turn: e.turn,
+      title: e.title,
+      effects: e.effects.slice(0, 5),
+    })),
+    lastExchange: {
+      pastAction: s.journal.at(-1)?.action,
+      npcReplies: npcDialogue(s, s.journal.at(-1)?.dialogue ?? [])
+        .slice(-2)
+        .map((d) => ({ speaker: d.speaker, text: d.text.slice(0, 350) })),
+    },
     recentTransactions: s.ledger.slice(-6),
   };
 }
@@ -691,8 +697,14 @@ export function applyNarration(original, data) {
   e.narrative = clean(data.narrative, 6000);
   e.title = clean(data.title || e.title, 80);
   e.dialogue = Array.isArray(data.dialogue)
-    ? data.dialogue.slice(0, 5).map((x) => ({ speaker: clean(x.speaker, 60), text: clean(x.text, 1000) }))
+    ? npcDialogue(
+        s,
+        data.dialogue
+          .slice(0, 5)
+          .map((x) => ({ speaker: clean(x.speaker, 60), text: clean(x.text, 1000) })),
+      )
     : [];
+  checkVoice(s, { ...e, memory: data.memory });
   e.source = 'AI narrator';
   if (typeof data.memory === 'string' && data.memory.trim()) {
     s.memories.push({ turn: s.turn, kind: 'world', fact: clean(data.memory, 500) });

@@ -11,6 +11,12 @@ Node serves the source tree under dist/ on loopback. No runtime packages, backgr
 5. accounts.js records integer amounts, date, counterparty accounts, category and entity. Transfers within the tracked system conserve value. Accounts prefixed with world represent the external economy. Replaying entries must reproduce every tracked balance. Foreign exchanges use two linked legs and simulated rates. Loans are liabilities. Revenue, profit, wallet flow and net worth have different definitions.
 6. engine.js and life.js validate the resulting records. saves.js writes an envelope with metadata, serialized state and a corruption checksum. A single IndexedDB transaction compares a revision and updates autosave and recovery together. app.js then displays the committed result using views.js. Errors retain the last committed state.
 
+## Narrator context and dialogue
+
+The final user message contains the submitted action alone. Earlier messages carry the rules, a compact snapshot and a neutral prompt for the next move. Context includes recent event titles and effects, the latest exchange with NPCs, durable facts and relevant entities. The prompt omits full scene transcripts and sample stories. Suggested moves send only their visible label.
+
+story.js checks for player speech, repeated passages and inappropriate effects on conversational turns. These checks never choose a result for the player. An invalid story can trigger one corrected generation with the same input and original state. Neither draft is persisted until the full turn passes validation. Transport errors and invalid JSON do not trigger this content retry. Successful turns count both requests if a correction was needed. Earlier saves retain their original journal and finances. The renderer and narrator context both exclude dialogue rows labeled as the player.
+
 ## Persistence
 
 The database is named elsewhere-life. Its lives store contains auto, recovery, revision and three manual slots as used. Broken autosaves are kept separately during recovery. The legacy localStorage keys elsewhere.save.v1 and elsewhere.undo.v1 are read as migration candidates. The original entries are retained. v1 migrates to schema 2 before play. A checksum detects accidental changes and provides no authentication.

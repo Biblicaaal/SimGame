@@ -1,5 +1,11 @@
 # Changes
 
+## 2026-12-12 · Narrator and player dialogue
+
+- Separated the submitted move from background records and removed the example scene that models were repeating.
+- Reserved dialogue for NPCs. Nearby suggestions now submit the visible label, with no hidden speech.
+- Added checks for repeated passages and for questions turning into payments, work or other commitments. The game can request one corrected scene. A second failure leaves the draft and save intact.
+
 ## 2026-12-12 · Lifetime simulation branch
 
 - Preserved the directive, audit and ongoing development instructions in version control.
